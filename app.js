@@ -7,7 +7,7 @@
 
   const STORAGE_KEY = 'pyramid:v2';
   /** Numéro de version affiché sur l'accueil ; à garder aligné avec VERSION dans sw.js. */
-  const APP_VERSION = '17';
+  const APP_VERSION = '18';
   const LEGACY_KEY = 'pyramid:v1';
 
   const fmtMoney = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
@@ -43,6 +43,9 @@
   const nextCheckpoint = (run, stake) => checkpointsFor(stake).find((c) => c.index >= checkpointsDoneCount(run, stake)) || null;
   /** Total de la tentative : montant en jeu + montant mis de côté. */
   const totalOf = (run) => round2(run.bankroll + (run.secured || 0));
+  const ICON_GOAL = '<svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  const ICON_CASH = '<svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+  const ICON_LOST = '<svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>';
   const LOCK = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 
   /** Accepte "12", "12,5", "12.50", " 1 234,5 " → nombre ou NaN. */
@@ -214,7 +217,13 @@
     playCard: $('play-card'),
     playBankroll: $('play-bankroll'),
     playProgress: $('play-progress'),
-    playProgressBar: $('play-progress-bar'),
+    playRing: $('play-ring'),
+    playAvg: $('play-avg'),
+    playLeft: $('play-left'),
+    toast: $('toast'),
+    toastTitle: $('toast-title'),
+    toastSub: $('toast-sub'),
+    burst: $('burst'),
     checkpointMarks: $('checkpoint-marks'),
     nextCheckpointEl: $('next-checkpoint'),
     setupCheckpoints: $('setup-checkpoints'),
@@ -575,7 +584,7 @@
 
   // ---------- Rendu ----------
   function showScreen(name) {
-    document.querySelectorAll('.confetti').forEach((n) => n.remove());
+    particles = [];
     Object.entries(el.screens).forEach(([key, node]) => {
       node.hidden = key !== name;
     });
@@ -688,18 +697,20 @@
   function renderPlay() {
     const { run, settings } = state;
     const tiers = tierCount(run.steps);
+    const entering = el.screens.play.hidden;
+    const key = `${root.activeId}:${run.attempt}`;
     el.playStep.textContent = tiers + 1;
     el.playAttempt.textContent = `Tentative ${run.attempt}`;
-    el.playLadder.textContent = root.ladders.length > 1 ? `${state.name} · ` : '';
-    el.playBankroll.textContent = money(run.bankroll);
+    el.playLadder.textContent = state.name;
+    setBankroll(run.bankroll, entering ? 0 : (key === shownKey ? shownAmount : null));
+    shownKey = key;
     el.playStart.textContent = money(settings.stake);
     el.playTarget.textContent = money(settings.target);
 
     const total = totalOf(run);
     const pct = progressPercent(total, settings.stake, settings.target);
-    el.playSecured.hidden = !(run.secured > 0);
-    if (run.secured > 0) el.playSecuredAmount.textContent = money(run.secured);
-    el.playProgressBar.style.width = `${pct}%`;
+    el.playSecuredAmount.textContent = money(run.secured || 0);
+    setRing(pct, entering);
     el.playProgress.setAttribute('aria-valuenow', String(Math.round(pct)));
     renderCheckpoints(run, settings);
 
@@ -733,8 +744,11 @@
     const hasPast = run.steps.length > 0 || !!pending;
     el.playHistoryTitle.hidden = !hasPast;
     el.playHistoryList.hidden = !hasPast;
-    const projected = renderProjection(run, settings);
-    el.playHistory.hidden = !hasPast && projected === 0;
+    const proj = renderProjection(run, settings);
+    el.playHistory.hidden = !hasPast && proj.count === 0;
+    el.playAvg.textContent = proj.avg.source === 'default' ? '—' : odds(proj.avg.odds);
+    const left = proj.p.tiers + (run.pending ? 1 : 0);
+    el.playLeft.textContent = proj.p.reached ? `≈ ${left}` : `${PROJECTION_MAX_TIERS}+`;
     updatePayout();
   }
 
@@ -815,12 +829,12 @@
       `<span class="step-payout">${money(s.payout)}</span></li>`;
   }
 
-  /** Affiche la projection sous les paliers passés. Renvoie le nombre de lignes affichées. */
+  /** Affiche la projection sous les paliers passés. Renvoie le nombre de lignes, la projection et la cote utilisée. */
   function renderProjection(run, settings) {
     const avg = projectionOdds(state);
     const p = projectTiers(run, settings, avg.odds);
     el.playProjection.hidden = p.rows.length === 0;
-    if (p.rows.length === 0) { el.playProjectionList.innerHTML = ''; return 0; }
+    if (p.rows.length === 0) { el.playProjectionList.innerHTML = ''; return { count: 0, p, avg }; }
     const plural = p.tiers > 1 ? 's' : '';
     const lead = run.pending ? 'Si le pari en cours passe, encore' : 'Encore';
     const paris = (n) => `${n} pari${n > 1 ? 's' : ''}`;
@@ -835,16 +849,18 @@
         ? "Si le pari en cours passe, l'objectif est atteint."
         : `${lead} ${p.tiers} palier${plural} gagné${plural} à ${source} pour atteindre l'objectif, avec ${money(p.secured)} mis de côté à l'arrivée.`;
     el.playProjectionList.innerHTML = p.rows.map(projectedRow).join('');
-    return p.rows.length;
+    return { count: p.rows.length, p, avg };
   }
 
-  /** Repères des seuils de retrait sur la barre et libellé du prochain retrait. */
+  /** Repères des seuils de retrait sur l'anneau et libellé du prochain retrait. */
   function renderCheckpoints(run, settings) {
     const list = checkpointsFor(settings.stake).filter((c) => c.threshold < settings.target);
     const done = checkpointsDoneCount(run, settings.stake);
     el.checkpointMarks.innerHTML = list.map((c) => {
-      const left = progressPercent(c.threshold, settings.stake, settings.target);
-      return `<span class="checkpoint-mark${c.index < done ? ' done' : ''}" style="left:${left}%" title="${money(c.amount)} à ${money(c.threshold)}"></span>`;
+      const a = (progressPercent(c.threshold, settings.stake, settings.target) / 100) * 2 * Math.PI;
+      const x = round2(110 + RING_R * Math.cos(a));
+      const y = round2(110 + RING_R * Math.sin(a));
+      return `<circle class="ring-mark${c.index < done ? ' done' : ''}" cx="${x}" cy="${y}" r="5"><title>${money(c.amount)} à ${money(c.threshold)}</title></circle>`;
     }).join('');
     const next = list.find((c) => c.index >= done);
     el.nextCheckpointEl.innerHTML = next
@@ -938,7 +954,7 @@
     el.screens.end.classList.toggle('screen-won', won);
     el.screens.end.classList.toggle('screen-cashed', cashed);
     el.screens.end.classList.toggle('screen-lost', lost);
-    el.endBadge.textContent = won ? '🏆' : cashed ? '💰' : '💥';
+    el.endBadge.innerHTML = won ? ICON_GOAL : cashed ? ICON_CASH : ICON_LOST;
     el.endTitle.textContent = won
       ? 'Objectif atteint'
       : cashed ? 'Série encaissée' : `Perdu au palier ${run.lostAt ? run.lostAt.n : tiers + 1}`;
@@ -982,7 +998,7 @@
     }
     renderAttempts(el.endAttemptsList, el.endAttempts2, state.history);
 
-    if (won) confetti();
+    if (won) celebrateGoal();
   }
 
   // ---------- Actions ----------
@@ -1095,11 +1111,21 @@
     }
   }
 
-  function bumpCard() {
-    el.playCard.classList.remove('bump');
-    void el.playCard.offsetWidth; // relance l'animation
-    el.playCard.classList.add('bump');
+  /** Après un palier validé : gerbe de particules depuis l'anneau, nouvelles lignes qui montent,
+   *  notification et coffre qui rebondit si un retrait vient d'avoir lieu. */
+  function celebrateTier(firstNewIndex, checkpoints) {
     if (navigator.vibrate) navigator.vibrate(15);
+    const rows = el.playHistoryList.children;
+    for (let i = firstNewIndex; i < rows.length; i += 1) restartClass(rows[i], 'rise');
+    if (reducedMotion()) return;
+    const r = el.playProgress.getBoundingClientRect();
+    setTimeout(() => burst(48, r.left + r.width / 2, r.top + r.height / 2), 350);
+    if (checkpoints.length) {
+      const amount = round2(checkpoints.reduce((a, c) => a + c.amount, 0));
+      const last = checkpoints[checkpoints.length - 1];
+      setTimeout(() => showToast(`${money(amount)} mis de côté`, `Seuil de ${money(last.threshold)} franchi`), 700);
+      setTimeout(() => restartClass(el.playSecured, 'bump'), 1300);
+    }
   }
 
   /** Après un gain ou un cashout : victoire si le total atteint l'objectif, sinon palier suivant. */
@@ -1115,7 +1141,9 @@
   }
 
   function afterTierSettled() {
+    const before = state.run.steps.length;
     applyCheckpoints(state.run, state.settings);
+    const added = state.run.steps.slice(before);
     if (totalOf(state.run) >= state.settings.target) {
       state.run.status = 'won';
       state.attempts.won += 1;
@@ -1126,7 +1154,7 @@
     }
     save();
     renderPlay();
-    bumpCard();
+    celebrateTier(before - 1, added);
   }
 
   function onWin() {
@@ -1197,8 +1225,18 @@
     state.attempts.lost += 1;
     archiveRun();
     save();
-    render();
     if (navigator.vibrate) navigator.vibrate([30, 40, 30]);
+    if (reducedMotion() || el.screens.play.hidden) { render(); return; }
+    // L'anneau vire au rouge et tremble un instant avant l'écran de fin.
+    el.btnWin.disabled = true;
+    el.btnLose.disabled = true;
+    el.screens.play.classList.add('is-lost');
+    setTimeout(() => {
+      el.screens.play.classList.remove('is-lost');
+      el.btnWin.disabled = false;
+      el.btnLose.disabled = false;
+      render();
+    }, 700);
   }
 
   function onReplay() {
@@ -1275,22 +1313,111 @@
     render();
   }
 
-  function confetti() {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const wrap = document.createElement('div');
-    wrap.className = 'confetti';
-    const colors = ['#8b5cf6', '#a78bfa', '#f5b53f', '#22c55e', '#ffffff', '#f472b6'];
-    for (let i = 0; i < 70; i += 1) {
-      const piece = document.createElement('i');
-      piece.style.left = `${Math.random() * 100}%`;
-      piece.style.background = colors[i % colors.length];
-      piece.style.animationDuration = `${2 + Math.random() * 1.8}s`;
-      piece.style.animationDelay = `${Math.random() * 0.6}s`;
-      piece.style.transform = `rotate(${Math.random() * 360}deg)`;
-      wrap.appendChild(piece);
+  // ---------- Animations ----------
+  const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function restartClass(node, cls) {
+    if (!node) return;
+    node.classList.remove(cls);
+    void node.offsetWidth; // relance l'animation
+    node.classList.add(cls);
+  }
+
+  /** Montant en jeu qui défile jusqu'à sa nouvelle valeur. */
+  let shownAmount = null;
+  let shownKey = null;
+  let amountTween = 0;
+  function setBankroll(value, from) {
+    const id = ++amountTween;
+    shownAmount = value;
+    if (from == null || from === value || reducedMotion()) { el.playBankroll.textContent = money(value); return; }
+    const t0 = performance.now();
+    const dur = from === 0 ? 900 : 1100;
+    const tick = (now) => {
+      if (id !== amountTween) return;
+      const k = Math.min(1, (now - t0) / dur);
+      const e = 1 - Math.pow(1 - k, 3);
+      el.playBankroll.textContent = money(round2(from + (value - from) * e));
+      if (k < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
+  /** Anneau de progression ; à l'ouverture de l'écran il se remplit depuis zéro. */
+  const RING_R = 94;
+  const RING_C = 2 * Math.PI * RING_R;
+  function setRing(pct, fromZero) {
+    const ring = el.playRing;
+    ring.style.strokeDasharray = String(RING_C);
+    ring.classList.toggle('empty', pct <= 0);
+    if (fromZero && !reducedMotion()) {
+      ring.style.transition = 'none';
+      ring.style.strokeDashoffset = String(RING_C);
+      void ring.getBoundingClientRect();
+      ring.style.transition = '';
+      requestAnimationFrame(() => { ring.style.strokeDashoffset = String(RING_C * (1 - pct / 100)); });
+      return;
     }
-    document.body.appendChild(wrap);
-    setTimeout(() => wrap.remove(), 4500);
+    ring.style.strokeDashoffset = String(RING_C * (1 - pct / 100));
+  }
+
+  let toastTimer = 0;
+  function showToast(title, sub) {
+    el.toastTitle.textContent = title;
+    el.toastSub.textContent = sub;
+    el.toast.hidden = false;
+    restartClass(el.toast, 'show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.toast.hidden = true; el.toast.classList.remove('show'); }, 2800);
+  }
+
+  /** Gerbe de particules sur un canvas plein écran. */
+  let particles = [];
+  function burst(n, x, y) {
+    if (reducedMotion()) return;
+    const canvas = el.burst;
+    const ctx = canvas.getContext('2d');
+    const start = particles.length === 0;
+    if (start) {
+      const ratio = window.devicePixelRatio || 1;
+      canvas.width = window.innerWidth * ratio;
+      canvas.height = window.innerHeight * ratio;
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    }
+    const colors = ['#8a90ff', '#494fdf', '#00c896', '#ffffff', '#57c1ff'];
+    for (let i = 0; i < n; i += 1) {
+      const a = Math.random() * Math.PI * 2;
+      const v = 2 + Math.random() * 5;
+      particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 1.5, life: 1, c: colors[i % colors.length], r: 1.5 + Math.random() * 2.5 });
+    }
+    if (!start) return;
+    const frame = () => {
+      ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      particles = particles.filter((p) => p.life > 0);
+      particles.forEach((p) => {
+        p.x += p.vx; p.y += p.vy; p.vy += 0.12; p.vx *= 0.985; p.life -= 0.016;
+        ctx.globalAlpha = Math.max(0, p.life);
+        ctx.fillStyle = p.c;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.globalAlpha = 1;
+      if (particles.length) requestAnimationFrame(frame);
+      else ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    };
+    requestAnimationFrame(frame);
+  }
+
+  function celebrateGoal() {
+    if (reducedMotion()) return;
+    requestAnimationFrame(() => {
+      const r = el.endBadge.getBoundingClientRect();
+      const x = r.left + r.width / 2;
+      const y = r.top + r.height / 2;
+      setTimeout(() => burst(150, x, y), 250);
+      setTimeout(() => burst(100, x, y + 120), 850);
+    });
   }
 
   // ---------- Événements ----------

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Pyramid</title>
   <meta name="description" content="Gestion de bankroll par paliers : rejoue le gain à chaque palier jusqu'à l'objectif.">
-  <meta name="theme-color" content="#0f1220" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#f4f5fb" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#07080a">
+  <meta name="color-scheme" content="dark">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -14,9 +14,11 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="preload" href="fonts/inter-tight.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
   <main id="app" class="app">
 
     <!-- ÉCRAN 1 : PARAMÈTRES -->
@@ -25,14 +27,14 @@
         <div class="logo" aria-hidden="true">
           <svg viewBox="0 0 64 64" width="64" height="64">
             <defs>
-              <linearGradient id="lg-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe082"/><stop offset="1" stop-color="#f5a623"/></linearGradient>
-              <linearGradient id="lg-violet" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#7c3aed"/></linearGradient>
+              <linearGradient id="lg-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7cf0c8"/><stop offset="1" stop-color="#00a87e"/></linearGradient>
+              <linearGradient id="lg-violet" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a90ff"/><stop offset="1" stop-color="#494fdf"/></linearGradient>
             </defs>
             <polygon points="32,10 55,52 9,52" fill="url(#lg-violet)" opacity="0.35"/>
             <polygon points="32,10 40.5,25.5 23.5,25.5" fill="url(#lg-gold)"/>
             <polygon points="20,32 44,32 50.5,44 13.5,44" fill="url(#lg-violet)" opacity="0.9"/>
-            <polygon points="23.5,25.5 40.5,25.5 44,32 20,32" fill="#c4b5fd"/>
-            <polygon points="13.5,44 50.5,44 55,52 9,52" fill="#6d28d9"/>
+            <polygon points="23.5,25.5 40.5,25.5 44,32 20,32" fill="#b3b7ff"/>
+            <polygon points="13.5,44 50.5,44 55,52 9,52" fill="#3a40c4"/>
           </svg>
         </div>
         <h1>Pyramid</h1>
@@ -152,28 +154,39 @@
     <section id="screen-play" class="screen" data-screen="play" hidden>
       <header class="topbar">
         <button id="btn-quit" type="button" class="btn-icon" aria-label="Retour à l'accueil, la partie reste en cours">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>
         </button>
-        <span class="topbar-title"><span class="topbar-ladder" id="play-ladder"></span>Palier <strong id="play-step">1</strong></span>
+        <span class="topbar-ladder" id="play-ladder"></span>
         <span class="topbar-right" id="play-attempt">Tentative 1</span>
       </header>
 
-      <div class="card card-main" id="play-card">
-        <p class="card-kicker">Montant en jeu</p>
-        <p class="amount" id="play-bankroll">10,00 €</p>
-        <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="play-progress">
-          <div class="progress-bar" id="play-progress-bar"></div>
-          <div class="checkpoint-marks" id="checkpoint-marks" aria-hidden="true"></div>
+      <div class="play-hero" id="play-card">
+        <div class="ring" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Progression vers l'objectif" id="play-progress">
+          <svg viewBox="0 0 220 220" aria-hidden="true">
+            <defs>
+              <linearGradient id="ring-grad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#8a90ff"/>
+                <stop offset="0.6" stop-color="#494fdf"/>
+                <stop offset="1" stop-color="#00c896"/>
+              </linearGradient>
+            </defs>
+            <circle class="ring-track" cx="110" cy="110" r="94"/>
+            <circle class="ring-prog" id="play-ring" cx="110" cy="110" r="94" stroke="url(#ring-grad)"/>
+            <g id="checkpoint-marks"></g>
+          </svg>
+          <div class="ring-center">
+            <span class="ring-kicker">En jeu · palier <strong id="play-step">1</strong></span>
+            <p class="amount" id="play-bankroll">10,00 €</p>
+            <span class="ring-sub">sur <strong id="play-target">100,00 €</strong></span>
+          </div>
         </div>
-        <div class="progress-meta">
-          <span>Départ <strong id="play-start">10,00 €</strong></span>
-          <span>Objectif <strong id="play-target">100,00 €</strong></span>
+        <div class="chips">
+          <div class="chip"><span>Cote moy.</span><strong id="play-avg">—</strong></div>
+          <div class="chip chip-vault" id="play-secured"><span>Coffre</span><strong id="play-secured-amount">0,00 €</strong></div>
+          <div class="chip"><span>Restants</span><strong id="play-left">—</strong></div>
         </div>
         <p class="next-checkpoint" id="next-checkpoint"></p>
-        <p class="secured-line" id="play-secured" hidden>
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
-          Sécurisé <strong id="play-secured-amount">—</strong>
-        </p>
+        <p class="ring-start">Départ <strong id="play-start">10,00 €</strong></p>
       </div>
 
       <div class="card odds-card">
@@ -291,6 +304,11 @@
     </section>
 
   </main>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden>
+    <span class="toast-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>
+    <span><strong id="toast-title"></strong><small id="toast-sub"></small></span>
+  </div>
+  <canvas class="burst" id="burst" aria-hidden="true"></canvas>
   <script src="app.js"></script>
 </body>
 </html>

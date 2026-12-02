@@ -2,7 +2,7 @@
  * Réseau d'abord : en ligne, on sert toujours la dernière version publiée et on met le cache à jour ;
  * hors ligne, on retombe sur la copie en cache. Le cache HTTP du navigateur est contourné pour que
  * GitHub Pages (max-age de 10 minutes) ne puisse pas servir une ancienne version. */
-const VERSION = '17';
+const VERSION = '18';
 const CACHE = `pyramid-v${VERSION}`;
 const ASSETS = [
   './',
@@ -13,6 +13,8 @@ const ASSETS = [
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',
+  './fonts/inter.woff2',
+  './fonts/inter-tight.woff2',
 ];
 
 self.addEventListener('install', (event) => {
