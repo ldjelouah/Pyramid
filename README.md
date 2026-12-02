@@ -31,6 +31,19 @@ ton objectif.
 
 Zéro dépendance, zéro build : du HTML, du CSS et du JavaScript.
 
+## Design
+
+Direction « Aurora » : fond d'encre, aurore bleu cobalt qui bouge doucement en arrière-plan,
+cartes en verre dépoli, thème sombre uniquement. L'écran de partie est centré sur un anneau de
+progression (échelle logarithmique) avec les seuils de retrait en points, et trois puces : cote
+moyenne, coffre (ce qui est mis de côté) et paliers restants.
+
+Animations : le montant défile jusqu'à sa nouvelle valeur, l'anneau se remplit, une gerbe de
+particules part du centre à chaque palier gagné, les nouveaux paliers montent avec un léger
+ressort, un retrait s'annonce par une notification et fait rebondir le coffre. Sur une perte,
+l'anneau vire au rouge et tremble ; à l'objectif, grande gerbe sur l'écran de fin. Tout est
+désactivé quand le téléphone demande de réduire les animations.
+
 ## Plusieurs montantes
 
 Une montante par bookmaker. Le sélecteur en haut de l'accueil permet de passer de l'une à
@@ -81,8 +94,9 @@ python3 -m http.server 8000
 | Fichier | Rôle |
 |---|---|
 | `index.html` | Les trois écrans : paramètres, partie en cours, fin. |
-| `styles.css` | Design mobile-first, thème sombre et clair automatique. |
+| `styles.css` | Design mobile-first « Aurora », thème sombre. |
 | `app.js` | Logique des paliers, persistance `localStorage`, service worker. |
 | `manifest.webmanifest` | Rend l'app installable (PWA). |
 | `sw.js` | Cache des fichiers pour le hors ligne. |
 | `icons/` | Icône de l'app (SVG + PNG 192 et 512). |
+| `fonts/` | Polices Inter et Inter Tight (licence SIL OFL 1.1), servies avec l'app pour le hors ligne. |
