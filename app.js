@@ -7,7 +7,7 @@
 
   const STORAGE_KEY = 'pyramid:v2';
   /** Numéro de version affiché sur l'accueil ; à garder aligné avec VERSION dans sw.js. */
-  const APP_VERSION = '18';
+  const APP_VERSION = '19';
   const LEGACY_KEY = 'pyramid:v1';
 
   const fmtMoney = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
@@ -24,8 +24,8 @@
   const tierCount = (steps) => steps.filter((s) => !isReserveStep(s)).length;
 
   /** Paliers de retrait, en multiples de la mise : [seuil atteint, montant mis de côté].
-   *  Dès 3× la mise on récupère la mise ; puis au seuil 7,5 × 10^k on met de côté 10^k × la mise. */
-  const CHECKPOINTS = [[3, 1], [7.5, 1], [75, 10], [750, 100], [7500, 1000], [75000, 10000]];
+   *  Dès 2× la mise on récupère la mise ; puis au seuil 7,5 × 10^k on met de côté 10^k × la mise. */
+  const CHECKPOINTS = [[2, 1], [7.5, 1], [75, 10], [750, 100], [7500, 1000], [75000, 10000]];
   function checkpointsFor(stake) {
     if (!(stake > 0)) return [];
     return CHECKPOINTS.map(([t, m], index) => ({
