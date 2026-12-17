@@ -9,9 +9,10 @@ ton objectif.
   résultat est connu, tu reviens appuyer sur **Gagné** ou **Perdu**. Un palier validé par erreur
   se corrige avec **Annuler le dernier palier**.
 - **Paliers de retrait** : dès que le montant en jeu atteint 2× la mise, la mise de départ est
-  mise de côté ; à 7,5× la mise, 1,5× la mise ; à 75×, 10× ; à 750×, 100× ; et ainsi de suite.
-  Avec 1 € de départ : 1 € à 2 €, 1,50 € à 7,50 €, 10 € à 75 €, 100 € à 750 €, 1 000 € à 7 500 €,
-  10 000 € à 75 000 €. Les seuils sont affichés sur la barre de progression. Ce qui est mis de
+  mise de côté ; à 7,5× la mise, 1,5× la mise ; à 25×, 5× ; à 75×, 10× ; à 250×, 25× ; à 750×, 100× ;
+  à 2 500×, 250× ; à 7 500×, 1 000× ; à 25 000×, 2 500× ; à 75 000×, 10 000×.
+  Avec 1 € de départ : 1 € à 2 €, 1,50 € à 7,50 €, 5 € à 25 €, 10 € à 75 €, 25 € à 250 €, 100 € à 750 €,
+  250 € à 2 500 €, 1 000 € à 7 500 €, 2 500 € à 25 000 €, 10 000 € à 75 000 €. Les seuils sont affichés sur l'anneau de progression. Ce qui est mis de
   côté reste acquis même si la série casse.
 - **Paliers à venir** : sous les paliers passés, une projection en pointillés montre les
   paliers restants jusqu'à l'objectif, retraits inclus. Elle utilise la moyenne des cotes des
