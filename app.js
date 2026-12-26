@@ -7,7 +7,7 @@
 
   const STORAGE_KEY = 'pyramid:v2';
   /** Numéro de version affiché sur l'accueil ; à garder aligné avec VERSION dans sw.js. */
-  const APP_VERSION = '21';
+  const APP_VERSION = '22';
   const LEGACY_KEY = 'pyramid:v1';
 
   const fmtMoney = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
@@ -45,6 +45,13 @@
     return checkpointsFor(stake).filter((c) => c.threshold <= maxDone).length;
   }
   const nextCheckpoint = (run, stake) => checkpointsFor(stake).find((c) => c.index >= checkpointsDoneCount(run, stake)) || null;
+  /** Prochain retrait s'il peut être pris en avance : hors pari en cours (l'argent est déjà misé),
+   *  et seulement s'il reste de quoi jouer ensuite. Toujours le suivant, jamais un plus lointain. */
+  function earlyCheckpoint(run, settings) {
+    if (run.status !== 'playing' || run.pending) return null;
+    const next = nextCheckpoint(run, settings.stake);
+    return next && next.threshold < settings.target && run.bankroll > next.amount ? next : null;
+  }
   /** Total de la tentative : montant en jeu + montant mis de côté. */
   const totalOf = (run) => round2(run.bankroll + (run.secured || 0));
   const ICON_GOAL = '<svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
@@ -230,6 +237,7 @@
     burst: $('burst'),
     checkpointMarks: $('checkpoint-marks'),
     nextCheckpointEl: $('next-checkpoint'),
+    btnEarly: $('btn-early'),
     setupCheckpoints: $('setup-checkpoints'),
     playStart: $('play-start'),
     playTarget: $('play-target'),
@@ -658,8 +666,9 @@
         `<span class="step-payout">+${money(s.amount)}</span></li>`;
     }
     if (kind === 'checkpoint') {
+      const detail = s.early ? `anticipé à ${money(s.at)} (seuil ${money(s.threshold)})` : `seuil ${money(s.threshold)} atteint`;
       return `<li class="checkpoint"><span class="step-n">${LOCK}</span>` +
-        `<span class="step-desc">Retrait ${s.index + 1}<small>seuil ${money(s.threshold)} atteint</small></span>` +
+        `<span class="step-desc">Retrait ${s.index + 1}<small>${detail}</small></span>` +
         `<span class="step-payout">+${money(s.amount)}</span></li>`;
     }
     if (kind === 'cashout') {
@@ -744,7 +753,9 @@
     // L'historique doit rester visible s'il n'y a que le bouton d'annulation à montrer.
     el.btnUndo.hidden = !!pending || run.steps.length === 0;
     const last = run.steps[run.steps.length - 1];
-    el.btnUndo.textContent = last && kindOf(last) === 'secure' ? 'Annuler la récupération de la mise' : 'Annuler le dernier palier';
+    el.btnUndo.textContent = last && kindOf(last) === 'secure'
+      ? 'Annuler la récupération de la mise'
+      : last && last.early ? 'Annuler le retrait anticipé' : 'Annuler le dernier palier';
     const hasPast = run.steps.length > 0 || !!pending;
     el.playHistoryTitle.hidden = !hasPast;
     el.playHistoryList.hidden = !hasPast;
@@ -753,6 +764,7 @@
     el.playAvg.textContent = proj.avg.source === 'default' ? '—' : odds(proj.avg.odds);
     const left = proj.p.tiers + (run.pending ? 1 : 0);
     el.playLeft.textContent = proj.p.reached ? `≈ ${left}` : `${PROJECTION_MAX_TIERS}+`;
+    disarmEarly();
     updatePayout();
   }
 
@@ -822,10 +834,13 @@
     return { rows: out, tiers, reached, total: totalOf(sim), secured: sim.secured };
   }
 
-  function projectedRow(s) {
+  /** `early` : retrait que l'on peut prendre tout de suite ; sa ligne porte alors le bouton. */
+  function projectedRow(s, early) {
     if (s.kind === 'checkpoint') {
-      return `<li class="projected checkpoint"><span class="step-n">${LOCK}</span>` +
-        `<span class="step-desc">Retrait ${s.index + 1}<small>au seuil de ${money(s.threshold)}</small></span>` +
+      const takeable = !!early && early.index === s.index;
+      return `<li class="projected checkpoint${takeable ? ' takeable' : ''}"><span class="step-n">${LOCK}</span>` +
+        `<span class="step-desc">Retrait ${s.index + 1}<small>au seuil de ${money(s.threshold)}</small>` +
+        `${takeable ? '<button type="button" class="btn-early" data-early></button>' : ''}</span>` +
         `<span class="step-payout">+${money(s.amount)}</span></li>`;
     }
     return `<li class="projected${s.goal ? ' goal' : ''}"><span class="step-n">${s.n}</span>` +
@@ -837,6 +852,7 @@
   function renderProjection(run, settings) {
     const avg = projectionOdds(state);
     const p = projectTiers(run, settings, avg.odds);
+    const early = earlyCheckpoint(run, settings);
     el.playProjection.hidden = p.rows.length === 0;
     if (p.rows.length === 0) { el.playProjectionList.innerHTML = ''; return { count: 0, p, avg }; }
     const plural = p.tiers > 1 ? 's' : '';
@@ -852,7 +868,7 @@
       : p.tiers === 0
         ? "Si le pari en cours passe, l'objectif est atteint."
         : `${lead} ${p.tiers} palier${plural} gagné${plural} à ${source} pour atteindre l'objectif, avec ${money(p.secured)} mis de côté à l'arrivée.`;
-    el.playProjectionList.innerHTML = p.rows.map(projectedRow).join('');
+    el.playProjectionList.innerHTML = p.rows.map((s) => projectedRow(s, early)).join('');
     return { count: p.rows.length, p, avg };
   }
 
@@ -870,6 +886,42 @@
     el.nextCheckpointEl.innerHTML = next
       ? `Prochain retrait : <strong>${money(next.amount)}</strong> à ${money(next.threshold)}`
       : (list.length ? 'Tous les retraits sont passés.' : '');
+    el.btnEarly.hidden = !earlyCheckpoint(run, settings);
+  }
+
+  // ---------- Retrait anticipé ----------
+  /** Moment du premier appui ; 0 quand la confirmation n'est pas demandée. */
+  let earlyArmedAt = 0;
+  let earlyTimer = 0;
+  const earlyButtons = () => [el.btnEarly, ...el.playProjectionList.querySelectorAll('[data-early]')];
+
+  function disarmEarly() {
+    clearTimeout(earlyTimer);
+    earlyArmedAt = 0;
+    earlyButtons().forEach((b) => { b.classList.remove('armed'); b.textContent = 'Retirer maintenant'; });
+  }
+
+  /** Premier appui : demande confirmation. Second appui : prend le prochain retrait avant son seuil. */
+  function onEarly() {
+    const { run, settings } = state;
+    const next = earlyCheckpoint(run, settings);
+    if (!next) { disarmEarly(); return; }
+    if (!earlyArmedAt) {
+      earlyArmedAt = Date.now();
+      earlyButtons().forEach((b) => { b.classList.add('armed'); b.textContent = `Confirmer : retirer ${money(next.amount)}`; });
+      earlyTimer = setTimeout(disarmEarly, 6000);
+      return;
+    }
+    if (Date.now() - earlyArmedAt < 400) return; // double appui involontaire
+    run.steps.push({ kind: 'checkpoint', index: next.index, amount: next.amount, threshold: next.threshold, early: true, at: run.bankroll });
+    run.bankroll = round2(run.bankroll - next.amount);
+    run.secured = round2((run.secured || 0) + next.amount);
+    save();
+    renderPlay();
+    if (navigator.vibrate) navigator.vibrate(15);
+    restartClass(el.playHistoryList.lastElementChild, 'rise');
+    restartClass(el.playSecured, 'bump');
+    showToast(`${money(next.amount)} mis de côté`, `Retrait ${next.index + 1} pris avant le seuil de ${money(next.threshold)}`);
   }
 
   function currentOdds() {
@@ -1081,6 +1133,16 @@
     const { run } = state;
     if (run.pending || run.steps.length === 0) return;
     const lastStep = run.steps[run.steps.length - 1];
+    // Un retrait anticipé s'annule seul, sans toucher au palier qui le précède.
+    if (lastStep.early) {
+      if (!window.confirm(`Annuler le retrait anticipé ? ${money(lastStep.amount)} seront remis en jeu.`)) return;
+      run.steps.pop();
+      run.bankroll = round2(run.bankroll + lastStep.amount);
+      run.secured = round2((run.secured || 0) - lastStep.amount);
+      save();
+      renderPlay();
+      return;
+    }
     const trailing = kindOf(lastStep) === 'checkpoint';
     const previewKind = trailing ? 'win' : kindOf(lastStep);
     const message = previewKind === 'secure'
@@ -1465,6 +1527,8 @@
   el.btnPlace.addEventListener('click', onPlace);
   el.btnEditOdds.addEventListener('click', onEditOdds);
   el.btnUndo.addEventListener('click', onUndo);
+  el.btnEarly.addEventListener('click', onEarly);
+  el.playProjectionList.addEventListener('click', (e) => { if (e.target.closest('[data-early]')) onEarly(); });
   el.btnCashin.addEventListener('click', onCashIn);
   el.btnCashout.addEventListener('click', onCashoutOpen);
   el.btnCashoutCancel.addEventListener('click', onCashoutCancel);

@@ -14,6 +14,10 @@ ton objectif.
   Avec 1 € de départ : 1 € à 2 €, 1,50 € à 7,50 €, 5 € à 25 €, 10 € à 75 €, 25 € à 250 €, 100 € à 750 €,
   250 € à 2 500 €, 1 000 € à 7 500 €, 2 500 € à 25 000 €, 10 000 € à 75 000 €. Les seuils sont affichés sur l'anneau de progression. Ce qui est mis de
   côté reste acquis même si la série casse.
+- **Retrait anticipé** : le bouton **Retirer maintenant** prend le prochain retrait avant son
+  seuil, après confirmation. Seul le prochain peut être avancé, hors pari en cours, et il doit
+  rester de l'argent en jeu. Un retrait ne peut être ni sauté ni repoussé. Tant qu'aucun palier
+  n'a suivi, il s'annule avec **Annuler le retrait anticipé**.
 - **Paliers à venir** : sous les paliers passés, une projection en pointillés montre les
   paliers restants jusqu'à l'objectif, retraits inclus. Elle utilise la moyenne des cotes des
   paris gagnés ou soldés en cashout de la tentative en cours. Avant le premier, elle reprend la
