@@ -7,7 +7,7 @@
 
   const STORAGE_KEY = 'pyramid:v2';
   /** Numéro de version affiché sur l'accueil ; à garder aligné avec VERSION dans sw.js. */
-  const APP_VERSION = '22';
+  const APP_VERSION = '23';
   const LEGACY_KEY = 'pyramid:v1';
 
   const fmtMoney = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
@@ -46,11 +46,13 @@
   }
   const nextCheckpoint = (run, stake) => checkpointsFor(stake).find((c) => c.index >= checkpointsDoneCount(run, stake)) || null;
   /** Prochain retrait s'il peut être pris en avance : hors pari en cours (l'argent est déjà misé),
-   *  et seulement s'il reste de quoi jouer ensuite. Toujours le suivant, jamais un plus lointain. */
+   *  s'il reste de quoi jouer ensuite, et seulement à un palier du seuil : un gain à la cote de
+   *  projection doit suffire à l'atteindre. Toujours le suivant, jamais un plus lointain. */
   function earlyCheckpoint(run, settings) {
     if (run.status !== 'playing' || run.pending) return null;
     const next = nextCheckpoint(run, settings.stake);
-    return next && next.threshold < settings.target && run.bankroll > next.amount ? next : null;
+    if (!next || next.threshold >= settings.target || run.bankroll <= next.amount) return null;
+    return round2(run.bankroll * projectionOdds(state).odds) >= next.threshold ? next : null;
   }
   /** Total de la tentative : montant en jeu + montant mis de côté. */
   const totalOf = (run) => round2(run.bankroll + (run.secured || 0));
