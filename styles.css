@@ -439,6 +439,23 @@ button { font: inherit; color: inherit; }
 }
 .next-checkpoint strong { color: var(--vault); }
 .next-checkpoint:empty { display: none; }
+.btn-early {
+  min-height: 40px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(89, 212, 153, 0.45);
+  background: rgba(89, 212, 153, 0.12);
+  color: var(--vault);
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.2s, color 0.2s;
+}
+.btn-early[hidden] { display: none; }
+.btn-early.armed { background: var(--vault); color: #06130d; }
 .progress-bar {
   height: 100%;
   width: 0%;
@@ -651,6 +668,8 @@ button { font: inherit; color: inherit; }
 .history-list li.projected.checkpoint { border-color: rgba(89, 212, 153, 0.3); }
 .history-list li.projected.checkpoint .step-n { background: rgba(89, 212, 153, 0.10); color: var(--vault); }
 .history-list li.projected.checkpoint .step-payout { color: var(--vault); }
+.history-list li.projected.takeable { opacity: 1; }
+.history-list li.projected .btn-early { display: block; margin-top: 8px; }
 .history-list li.projected.goal { opacity: 0.85; border-color: rgba(89, 212, 153, 0.45); }
 .history-list li.projected.goal .step-payout { color: var(--win); }
 .history-list li.projected .step-desc small { display: block; color: var(--text-3); font-size: 11px; }
