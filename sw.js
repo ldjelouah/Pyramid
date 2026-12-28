@@ -2,12 +2,13 @@
  * Réseau d'abord : en ligne, on sert toujours la dernière version publiée et on met le cache à jour ;
  * hors ligne, on retombe sur la copie en cache. Le cache HTTP du navigateur est contourné pour que
  * GitHub Pages (max-age de 10 minutes) ne puisse pas servir une ancienne version. */
-const VERSION = '23';
+const VERSION = '24';
 const CACHE = `pyramid-v${VERSION}`;
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
+  './sync.js',
   './app.js',
   './manifest.webmanifest',
   './icons/icon.svg',

@@ -895,6 +895,42 @@ button { font: inherit; color: inherit; }
 .cap-banner { text-align: center; }
 .cap-banner[hidden] { display: none; }
 
+/* ---------- Synchronisation ---------- */
+.sync-card, .sync-block { display: flex; flex-direction: column; gap: 12px; }
+.sync-block[hidden] { display: none; }
+.sync-steps { margin: 0; padding-left: 20px; display: grid; gap: 8px; font-size: 14px; color: var(--text-2); }
+.sync-steps a { color: var(--accent-2); font-weight: 600; }
+.sync-steps strong { color: var(--text); }
+.sync-card .field-input input { font-size: 16px; }
+.sync-status { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text-2); }
+.sync-status::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--vault); }
+.sync-status.busy::before, .sync-status.waiting::before { background: var(--gold); }
+.sync-status.failed::before { background: var(--lose); }
+.sync-links { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 18px; }
+.sync-files { border-top: 1px solid var(--border); padding-top: 10px; }
+
+.conflict {
+  width: min(440px, calc(100% - 32px));
+  background: var(--card-solid);
+  color: var(--text);
+}
+.conflict[open] { display: flex; flex-direction: column; gap: 12px; }
+.conflict::backdrop { background: rgba(0, 0, 0, 0.7); }
+.conflict-choice {
+  text-align: left;
+  color: var(--text);
+  background: var(--card-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 14px;
+  font-size: 14px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.conflict-choice:hover, .conflict-choice:focus-visible { border-color: var(--accent-2); }
+.conflict-choice strong { display: block; font-family: var(--font-display); font-size: 16px; }
+.conflict-choice span { display: block; color: var(--text-2); }
+
 /* ---------- Notification de retrait et particules ---------- */
 .toast {
   position: fixed;

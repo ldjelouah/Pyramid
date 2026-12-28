@@ -7,8 +7,10 @@
 
   const STORAGE_KEY = 'pyramid:v2';
   /** Numéro de version affiché sur l'accueil ; à garder aligné avec VERSION dans sw.js. */
-  const APP_VERSION = '23';
+  const APP_VERSION = '24';
   const LEGACY_KEY = 'pyramid:v1';
+  /** Réglages de synchronisation, propres à cet appareil. */
+  const SYNC_KEY = 'pyramid:sync';
 
   const fmtMoney = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
   const fmtOdds = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -119,12 +121,30 @@
     };
   }
 
+  /** Synchro : null si inactive, sinon { token, gistId, rev, writeId, base, pending, lastAt }.
+   *  `base` est la dernière version commune à cet appareil et à GitHub, montante par montante. */
+  let sync = loadSync();
+  let syncTimer = null;
+  let syncRunning = false;
+  let syncAgain = false;
+  /** Erreur qui demande une action (clé refusée…) : on n'insiste pas tout seul. */
+  let syncBlocked = false;
+  let syncError = '';
+  let syncFormOpen = false;
+  /** Montantes modifiées des deux côtés, en attente d'un choix : { id, local, remote, fromFile }. */
+  let conflicts = [];
+  /** Conflit affiché, et conflit remis à plus tard (rouvert au retour dans l'app ou à la demande). */
+  let conflictShown = '';
+  let conflictPostponed = '';
+
   /** Racine : toutes les montantes et celle qui est affichée. */
   let root = load();
   /** La montante active. Tout le reste du code lit et écrit `state`. */
   let state = activeLadder();
+  /** Dernier contenu lu ou écrit par cet onglet, pour repérer les changements faits par un autre onglet. */
+  let lastRaw = null;
   // Persiste tout de suite le format courant (utile juste après une migration depuis v1).
-  save();
+  persist();
 
   function activeLadder() {
     let found = root.ladders.find((l) => l.id === root.activeId);
@@ -154,12 +174,19 @@
     return { activeId: ladder.id, ladders: [ladder] };
   }
 
-  function save() {
+  function persist() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(root));
     } catch {
       /* stockage indisponible (navigation privée) : on continue en mémoire */
     }
+    try { lastRaw = localStorage.getItem(STORAGE_KEY); } catch { /* idem */ }
+  }
+
+  /** Enregistre un changement fait ici, puis l'envoie aux autres appareils si la synchro est active. */
+  function save() {
+    persist();
+    scheduleSync();
   }
 
   // ---------- DOM ----------
@@ -236,6 +263,28 @@
     toast: $('toast'),
     toastTitle: $('toast-title'),
     toastSub: $('toast-sub'),
+    // synchro
+    syncCard: $('sync-card'),
+    syncOff: $('sync-off'),
+    syncForm: $('sync-form'),
+    syncOn: $('sync-on'),
+    syncStatus: $('sync-status'),
+    syncError: $('sync-error'),
+    inputSyncToken: $('input-sync-token'),
+    btnSyncSetup: $('btn-sync-setup'),
+    btnSyncCancel: $('btn-sync-cancel'),
+    btnSyncConnect: $('btn-sync-connect'),
+    btnSyncNow: $('btn-sync-now'),
+    btnSyncStop: $('btn-sync-stop'),
+    btnExport: $('btn-export'),
+    btnImport: $('btn-import'),
+    inputImport: $('input-import'),
+    conflictDialog: $('conflict-dialog'),
+    conflictTitle: $('conflict-title'),
+    conflictText: $('conflict-text'),
+    btnConflictLocal: $('btn-conflict-local'),
+    btnConflictOther: $('btn-conflict-other'),
+    btnConflictLater: $('btn-conflict-later'),
     burst: $('burst'),
     checkpointMarks: $('checkpoint-marks'),
     nextCheckpointEl: $('next-checkpoint'),
@@ -342,8 +391,9 @@
   function expirePause() {
     const { guard } = state;
     if (guard.pausedUntil != null && guard.pausedUntil <= Date.now()) {
+      // Date de fin de pause, et non l'heure d'ouverture : tous les appareils arrivent au même résultat.
+      guard.since = guard.pausedUntil;
       guard.pausedUntil = null;
-      guard.since = Date.now();
       save();
     }
   }
@@ -627,6 +677,7 @@
     if (settings.lossCap != null && !el.inputLossCap.value) el.inputLossCap.value = String(settings.lossCap).replace('.', ',');
     updateSetupHint();
     renderLadderTabs();
+    renderSync();
     renderPause();
     renderResume();
     renderBalance();
@@ -1488,6 +1539,374 @@
     });
   }
 
+  // ---------- Synchronisation ----------
+  const SYNC_DELAY_MS = 1200;
+  const SYNC_RETRY_MS = 5000;
+  const SYNC_POLL_MS = 60000;
+  const Sync = window.PyramidSync;
+
+  function loadSync() {
+    try {
+      const s = JSON.parse(localStorage.getItem(SYNC_KEY));
+      if (s && s.token && s.gistId) return { rev: 0, writeId: null, pending: null, lastAt: null, ...s, base: s.base || {} };
+    } catch { /* réglages illisibles : synchro inactive */ }
+    return null;
+  }
+
+  function saveSync() {
+    try {
+      if (sync) localStorage.setItem(SYNC_KEY, JSON.stringify(sync));
+      else localStorage.removeItem(SYNC_KEY);
+    } catch { /* stockage indisponible */ }
+  }
+
+  /** Montante venue d'ailleurs (GitHub ou fichier) : on n'accepte du texte que là où il est attendu,
+   *  car les autres champs sont affichés comme des nombres. */
+  function cleanForeign(raw, index) {
+    const walk = (v, key) => {
+      if (Array.isArray(v)) return v.map((x) => walk(x, ''));
+      if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, k)]));
+      if (typeof v !== 'string') return v;
+      if (key === 'name') return v;
+      if (key === 'id') return /^[\w-]{1,64}$/.test(v) ? v : '';
+      if (key === 'status' || key === 'kind' || key === 'view') return /^[a-z]{1,20}$/.test(v) ? v : '';
+      return Number(v) || 0;
+    };
+    return normalizeLadder(walk(raw, ''), `Montante ${index + 1}`);
+  }
+  const cleanList = (list) => list.filter((l) => l && typeof l === 'object' && typeof l.id === 'string').map(cleanForeign);
+
+  /** Montante créée d'office à la première ouverture et jamais utilisée. */
+  const isBlank = (l) => l.settings.stake == null && l.attempts.total === 0 && l.history.length === 0 &&
+    l.run.status === 'idle' && !l.abandoned && /^Montante \d+$/.test(l.name);
+
+  /** Remplace la liste des montantes et réaffiche l'écran si ce qu'on voit a changé. */
+  function applyLadders(ladders, store = true) {
+    const before = state;
+    const stamp = (l) => `${l.id}:${l.name}:${ladderStatus(l)}`;
+    const tabsBefore = root.ladders.map(stamp).join('|');
+    root.ladders = ladders.length ? ladders : [defaultLadder('Montante 1')];
+    state = activeLadder();
+    if (store) persist();
+    const sameActive = Sync.canonical(before) === Sync.canonical(state);
+    if (sameActive && root.ladders.map(stamp).join('|') === tabsBefore) return;
+    if (!sameActive) {
+      if (JSON.stringify(before.settings) !== JSON.stringify(state.settings)) {
+        el.inputStake.value = '';
+        el.inputTarget.value = '';
+        el.inputLossCap.value = '';
+      }
+      abandonCtl.reset();
+      deleteCtl.reset();
+      disarmEarly();
+      render();
+    } else if (!el.screens.setup.hidden) {
+      renderLadderTabs();
+    }
+  }
+
+  /** Reprend ce qu'un autre onglet de cet appareil a enregistré. */
+  function adoptStorage() {
+    let raw = null;
+    try { raw = localStorage.getItem(STORAGE_KEY); } catch { return; }
+    if (localStorage.getItem(SYNC_KEY) !== (sync ? JSON.stringify(sync) : null)) {
+      sync = loadSync();
+      renderSync();
+    }
+    if (!raw || raw === lastRaw) return;
+    const { activeId } = root;
+    const views = new Map(root.ladders.map((l) => [l.id, l.view]));
+    const loaded = load();
+    loaded.ladders.forEach((l) => { if (views.has(l.id)) l.view = views.get(l.id); });
+    root.activeId = activeId;
+    lastRaw = raw;
+    // Lecture seule : réenregistrer ici relancerait l'autre onglet, et pourrait écraser son dernier changement.
+    applyLadders(loaded.ladders, false);
+  }
+
+  function scheduleSync(delay = SYNC_DELAY_MS) {
+    if (!sync || syncBlocked) return;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => runSync(), delay);
+    renderSync();
+  }
+
+  /** Une synchro à la fois, y compris entre plusieurs onglets de l'app. */
+  async function runSync() {
+    clearTimeout(syncTimer);
+    syncTimer = null;
+    if (!sync || syncBlocked) return;
+    if (syncRunning) { syncAgain = true; return; }
+    syncRunning = true;
+    renderSync();
+    try {
+      if (navigator.locks) await navigator.locks.request('pyramid-sync', syncOnce);
+      else await syncOnce();
+      syncError = '';
+    } catch (e) {
+      onSyncFailure(e);
+    } finally {
+      syncRunning = false;
+      if (syncAgain) { syncAgain = false; scheduleSync(); }
+      renderSync();
+    }
+    if (conflicts.length && conflictKey(conflicts[0]) !== conflictPostponed) openConflict();
+  }
+
+  function onSyncFailure(e) {
+    if (e.code === 'stale') { scheduleSync(SYNC_RETRY_MS); return; }
+    if (e.code === 'network') { syncError = ''; if (sync) sync.offline = true; return; }
+    syncError = e.code ? e.message : 'La synchro a échoué.';
+    if (e.code === 'auth' || e.code === 'denied' || e.code === 'corrupt') {
+      if (!syncBlocked) showToast('Synchro interrompue', e.message);
+      syncBlocked = true;
+    }
+  }
+
+  /** Lit GitHub, fusionne avec les montantes d'ici, puis renvoie le résultat s'il apporte quelque chose. */
+  async function syncOnce() {
+    adoptStorage();
+    if (!sync) return;
+    const { token } = sync;
+    let doc;
+    try {
+      doc = await Sync.readGist(token, sync.gistId);
+    } catch (e) {
+      if (e.code !== 'missing') throw e;
+      // Sauvegarde supprimée sur GitHub : on repart de ce que contient cet appareil.
+      const id = await Sync.findGist(token) || await Sync.createGist(token, newDoc(0, root.ladders));
+      if (!sync || sync.token !== token) return;
+      Object.assign(sync, { gistId: id, rev: 0, writeId: null, pending: null, base: {} });
+      saveSync();
+      doc = await Sync.readGist(token, id);
+    }
+    if (!sync || sync.token !== token) return; // déconnecté entre-temps
+    delete sync.offline;
+    adoptStorage(); // un autre onglet a pu enregistrer pendant la lecture
+
+    // GitHub peut servir un court instant une version plus ancienne que celle déjà vue ici.
+    const rev = Number(doc.rev) || 0;
+    if (rev < sync.rev) throw new Sync.SyncError('stale', 'GitHub est en retard.');
+    let { base } = sync;
+    if (sync.pending && sync.pending.writeId === doc.writeId) {
+      base = sync.pending.base; // notre dernier envoi était bien arrivé, seule la réponse s'était perdue
+    } else if (rev === sync.rev && sync.writeId && doc.writeId !== sync.writeId) {
+      base = {}; // deux envois simultanés : on ne sait plus qui a changé quoi, en cas d'écart on demandera
+    }
+    // Remet la base au format de cette version de l'app, pour ne pas voir de faux changements.
+    base = Object.fromEntries(Object.entries(base).map(([id, txt]) => [id, Sync.canonical(cleanForeign(JSON.parse(txt), 0))]));
+
+    const remote = cleanList(doc.ladders);
+    const local = remote.length && Object.keys(base).length === 0
+      ? root.ladders.filter((l) => !isBlank(l) || remote.some((r) => r.id === l.id))
+      : root.ladders;
+    const merged = Sync.merge(local, remote, base);
+    // L'écran affiché reste celui de cet appareil ; une montante qui arrive s'ouvre sur l'accueil.
+    const views = new Map(root.ladders.map((l) => [l.id, l.view]));
+    merged.ladders.forEach((l) => { if (merged.taken.includes(l.id)) l.view = views.get(l.id) || 'home'; });
+    const hadOthers = merged.removed.length > 0 || merged.taken.some((id) => views.has(id));
+    applyLadders(merged.ladders);
+    conflicts = conflicts.filter((c) => c.fromFile).concat(merged.conflicts);
+    Object.assign(sync, { base: merged.base, rev, writeId: doc.writeId || null, pending: null, lastAt: Date.now() });
+    saveSync();
+    if (hadOthers) showToast('Montantes à jour', 'Changements reçus de ton autre appareil');
+    if (!merged.needsPush) return;
+
+    const out = newDoc(rev, merged.push);
+    // Une montante en conflit garde son ancienne base : le choix reste à faire.
+    const pushedBase = Object.fromEntries(merged.push.map((l) => [l.id, Sync.canonical(l)]));
+    merged.conflicts.forEach(({ id }) => {
+      if (merged.base[id] === undefined) delete pushedBase[id]; else pushedBase[id] = merged.base[id];
+    });
+    sync.pending = { writeId: out.writeId, base: pushedBase };
+    saveSync();
+    await Sync.writeGist(token, sync.gistId, out);
+    if (!sync || sync.token !== token) return;
+    Object.assign(sync, { base: pushedBase, rev: out.rev, writeId: out.writeId, pending: null, lastAt: Date.now() });
+    saveSync();
+  }
+
+  const newDoc = (rev, ladders) => ({
+    app: 'pyramid',
+    format: 1,
+    rev: rev + 1,
+    writeId: newId(),
+    updatedAt: new Date().toISOString(),
+    ladders: ladders.map(({ view, ...rest }) => rest),
+  });
+
+  async function onSyncConnect(event) {
+    event.preventDefault();
+    const token = el.inputSyncToken.value.trim();
+    if (!/^[\x21-\x7e]{20,}$/.test(token)) {
+      syncError = 'Colle la clé copiée sur GitHub, elle commence par « ghp_ ».';
+      renderSync();
+      return;
+    }
+    syncError = '';
+    el.btnSyncConnect.disabled = true;
+    el.btnSyncConnect.textContent = 'Connexion…';
+    renderSync();
+    try {
+      let gistId = await Sync.findGist(token);
+      const found = !!gistId;
+      if (!found) {
+        if (root.ladders.every(isBlank)) {
+          syncError = "Aucune montante trouvée sur ce compte GitHub. Active d'abord la synchro sur l'appareil où se trouvent tes montantes.";
+          return;
+        }
+        gistId = await Sync.createGist(token, newDoc(0, root.ladders));
+      }
+      sync = { token, gistId, rev: 0, writeId: null, pending: null, lastAt: null, base: {} };
+      saveSync();
+      syncBlocked = false;
+      syncFormOpen = false;
+      el.inputSyncToken.value = '';
+      await runSync();
+      if (!syncError && !conflicts.length && !sync.offline) {
+        const n = root.ladders.length;
+        showToast('Synchro activée', found ? `${n} montante${n > 1 ? 's' : ''} sur cet appareil` : "Active-la maintenant sur l'autre appareil");
+      }
+    } catch (e) {
+      syncError = e.code ? e.message : 'La connexion a échoué.';
+    } finally {
+      el.btnSyncConnect.disabled = false;
+      el.btnSyncConnect.textContent = 'Connecter';
+      renderSync();
+    }
+  }
+
+  function onSyncStop() {
+    if (!window.confirm('Arrêter la synchro sur cet appareil ? Tes montantes restent ici et sur GitHub.')) return;
+    clearTimeout(syncTimer);
+    syncTimer = null;
+    sync = null;
+    syncBlocked = false;
+    syncError = '';
+    conflicts = conflicts.filter((c) => c.fromFile);
+    saveSync();
+    renderSync();
+  }
+
+  function renderSync() {
+    el.syncOff.hidden = !!sync || syncFormOpen;
+    el.syncForm.hidden = !!sync || !syncFormOpen;
+    el.syncOn.hidden = !sync;
+    el.syncError.hidden = !syncError;
+    el.syncError.textContent = syncError;
+    if (!sync) return;
+    let text = 'Synchronisé';
+    let cls = '';
+    if (syncBlocked || syncError) { text = 'Synchro interrompue'; cls = 'failed'; }
+    else if (syncRunning) { text = 'Synchronisation…'; cls = 'busy'; }
+    else if (sync.offline) { text = 'Hors ligne, envoi au retour du réseau'; cls = 'waiting'; }
+    else if (conflicts.some((c) => !c.fromFile)) { text = 'Un choix est à faire entre deux versions'; cls = 'waiting'; }
+    else if (syncTimer) { text = 'Envoi en attente…'; cls = 'waiting'; }
+    else if (sync.lastAt) {
+      const d = new Date(sync.lastAt);
+      const day = d.toDateString() === new Date().toDateString() ? '' : ` le ${d.toLocaleDateString('fr-FR')}`;
+      text = `Synchronisé${day} à ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
+    }
+    el.syncStatus.textContent = text;
+    el.syncStatus.className = `sync-status ${cls}`;
+  }
+
+  // ---------- Conflits, export et import ----------
+  function describeLadder(l) {
+    const { run } = l;
+    const n = l.attempts.total;
+    const count = `${n} tentative${n > 1 ? 's' : ''}`;
+    if (run.status !== 'playing') {
+      const ended = { won: 'Objectif atteint', cashed: 'Série encaissée', lost: `Perdu au palier ${run.lostAt ? run.lostAt.n : tierCount(run.steps) + 1}` };
+      return [ended[run.status] || 'Pas de partie en cours', count];
+    }
+    const vault = run.secured > 0 ? ` · ${money(run.secured)} au coffre` : '';
+    return [`Palier ${tierCount(run.steps) + 1} · ${money(run.bankroll)} en jeu${vault}`, `${run.pending ? `Pari en attente à ${odds(run.pending.odds)}` : 'Aucun pari en attente'} · ${count}`];
+  }
+
+  /** Les deux versions d'un conflit, telles qu'elles sont maintenant. */
+  function conflictKey(c) {
+    const mine = root.ladders.find((l) => l.id === c.id);
+    return mine ? `${Sync.canonical(mine)}\n${Sync.canonical(c.remote)}` : '';
+  }
+
+  function openConflict() {
+    const c = conflicts[0];
+    if (c && el.conflictDialog.open && conflictKey(c) === conflictShown) return;
+    if (el.conflictDialog.open) el.conflictDialog.close();
+    if (!c) return;
+    const mine = root.ladders.find((l) => l.id === c.id);
+    if (!mine) { conflicts.shift(); openConflict(); return; }
+    conflictShown = conflictKey(c);
+    conflictPostponed = '';
+    const fill = (btn, title, l) => {
+      btn.innerHTML = `<strong>${title}</strong>${describeLadder(l).map((t) => `<span>${escapeHtml(t)}</span>`).join('')}`;
+    };
+    el.conflictTitle.textContent = `« ${mine.name} » : deux versions`;
+    el.conflictText.textContent = c.fromFile
+      ? 'Cette montante est différente dans le fichier. Laquelle garder ?'
+      : 'Cette montante a été modifiée sur tes deux appareils. Laquelle garder ?';
+    fill(el.btnConflictLocal, 'Garder celle de cet appareil', mine);
+    fill(el.btnConflictOther, c.fromFile ? 'Prendre celle du fichier' : "Prendre celle de l'autre appareil", c.remote);
+    el.conflictDialog.showModal();
+  }
+
+  function resolveConflict(choice) {
+    const c = conflicts[0];
+    el.conflictDialog.close();
+    if (!c) return;
+    const mine = root.ladders.find((l) => l.id === c.id);
+    // Une des versions a bougé depuis l'affichage : on remontre la question à jour.
+    if (conflictKey(c) !== conflictShown) { openConflict(); return; }
+    conflicts.shift();
+    // La version de l'autre appareil a été vue : elle devient la base, et la synchro enverra le choix.
+    if (!c.fromFile && sync) { sync.base[c.id] = Sync.canonical(c.remote); saveSync(); }
+    if (choice === 'other') {
+      const other = { ...c.remote, view: mine ? mine.view : 'home' };
+      applyLadders(root.ladders.map((l) => (l.id === c.id ? other : l)));
+    }
+    scheduleSync(0);
+    renderSync();
+    if (conflicts.length) openConflict();
+  }
+
+  function onExport() {
+    const day = new Date().toISOString().slice(0, 10);
+    const blob = new Blob([JSON.stringify(newDoc(0, root.ladders), null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `pyramid-${day}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+
+  /** Ajoute les montantes du fichier ; si l'une existe déjà ici en version différente, on demande. */
+  async function onImport() {
+    const file = el.inputImport.files[0];
+    el.inputImport.value = '';
+    if (!file) return;
+    let incoming = [];
+    try {
+      const doc = JSON.parse(await file.text());
+      if (doc.app === 'pyramid') incoming = cleanList(doc.ladders);
+    } catch { /* traité juste après */ }
+    if (!incoming.length) {
+      showToast('Import impossible', "Ce fichier n'est pas une sauvegarde Pyramid");
+      return;
+    }
+    const kept = root.ladders.filter((l) => !isBlank(l) || incoming.some((i) => i.id === l.id));
+    const added = [];
+    incoming.forEach((l) => {
+      const mine = kept.find((k) => k.id === l.id);
+      if (!mine) { l.view = 'home'; added.push(l); }
+      else if (Sync.canonical(mine) !== Sync.canonical(l)) conflicts.push({ id: l.id, local: mine, remote: l, fromFile: true });
+    });
+    applyLadders(kept.concat(added));
+    scheduleSync();
+    if (conflicts.length) openConflict();
+    else showToast('Import terminé', added.length ? `${added.length} montante${added.length > 1 ? 's' : ''} ajoutée${added.length > 1 ? 's' : ''}` : 'Tout était déjà à jour');
+  }
+
   // ---------- Événements ----------
   el.setupForm.addEventListener('submit', onSetupSubmit);
   el.inputStake.addEventListener('input', updateSetupHint);
@@ -1544,9 +1963,40 @@
   el.btnReplay.addEventListener('click', onReplay);
   el.btnEdit.addEventListener('click', onEdit);
 
+  el.btnSyncSetup.addEventListener('click', () => {
+    syncFormOpen = true;
+    renderSync();
+    el.inputSyncToken.focus({ preventScroll: true });
+  });
+  el.btnSyncCancel.addEventListener('click', () => {
+    syncFormOpen = false;
+    syncError = '';
+    el.inputSyncToken.value = '';
+    renderSync();
+  });
+  el.syncForm.addEventListener('submit', onSyncConnect);
+  el.btnSyncNow.addEventListener('click', () => { syncBlocked = false; conflictPostponed = ''; runSync(); });
+  el.btnSyncStop.addEventListener('click', onSyncStop);
+  el.btnExport.addEventListener('click', onExport);
+  el.btnImport.addEventListener('click', () => el.inputImport.click());
+  el.inputImport.addEventListener('change', onImport);
+  el.btnConflictLocal.addEventListener('click', () => resolveConflict('local'));
+  el.btnConflictOther.addEventListener('click', () => resolveConflict('other'));
+  el.btnConflictLater.addEventListener('click', () => { conflictPostponed = conflictShown; el.conflictDialog.close(); });
+  el.conflictDialog.addEventListener('cancel', () => { conflictPostponed = conflictShown; });
+  document.addEventListener('visibilitychange', () => {
+    // À la fermeture on envoie ce qui attend ; au retour on relit.
+    if (document.visibilityState === 'visible') conflictPostponed = '';
+    if (document.visibilityState === 'visible' || syncTimer) runSync();
+  });
+  window.addEventListener('online', () => runSync());
+  window.addEventListener('storage', (e) => { if (e.key === STORAGE_KEY || e.key === SYNC_KEY || e.key === null) adoptStorage(); });
+  setInterval(() => { if (document.visibilityState === 'visible') runSync(); }, SYNC_POLL_MS);
+
   // ---------- Démarrage ----------
   el.appVersion.textContent = `Version ${APP_VERSION}`;
   render();
+  runSync();
 
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     // Quand une nouvelle version prend la main, on recharge une fois pour l'afficher tout de suite.
