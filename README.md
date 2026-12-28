@@ -32,7 +32,8 @@ ton objectif.
 - Chaque tentative terminée est archivée dans **Tentatives précédentes**, avec le détail de ses
   paliers, pour revoir jusqu'où tu es allé.
 - L'app calcule le montant à rejouer, la progression vers l'objectif, l'historique des paliers et
-  le compteur de tentatives. Tout est sauvegardé sur le téléphone, ça marche hors ligne.
+  le compteur de tentatives. Tout est sauvegardé sur l'appareil, ça marche hors ligne.
+- **Synchronisation** optionnelle entre plusieurs appareils, voir plus bas.
 
 Zéro dépendance, zéro build : du HTML, du CSS et du JavaScript.
 
@@ -55,6 +56,29 @@ Une montante par bookmaker. Le sélecteur en haut de l'accueil permet de passer 
 l'autre, d'en créer une nouvelle avec « + » (Winamax, Bet365, Betclic… ou un nom libre), de
 la renommer ou de la supprimer. Chaque montante a ses propres paramètres, sa partie en cours,
 son historique, son bilan et son plafond de perte.
+
+## Synchroniser téléphone et PC
+
+La synchro passe par un gist **secret** sur ton compte GitHub, sans serveur à gérer.
+
+1. Sur l'appareil où se trouvent tes montantes : accueil → **Synchronisation** → **Activer la synchro**.
+2. Suis le lien pour créer une clé GitHub (« token classic ») avec le seul droit `gist`, et colle-la.
+3. Refais la même chose sur l'autre appareil, avec le même compte GitHub. Une clé par appareil
+   permet d'en révoquer une sans toucher à l'autre.
+
+Ensuite tout est automatique : lecture à l'ouverture, au retour dans l'app et chaque minute, envoi
+juste après chaque changement. Hors ligne, l'app continue et envoie au retour du réseau.
+
+- La fusion se fait montante par montante. Si la même a changé sur les deux appareils, l'app montre
+  les deux versions et demande laquelle garder.
+- La clé reste dans le navigateur (`localStorage`) et n'est envoyée qu'à `api.github.com`. Elle se
+  révoque dans **GitHub → Settings → Developer settings → Personal access tokens**.
+- Un gist secret n'est listé nulle part publiquement, mais il est lisible par qui possède son lien.
+  Il contient les noms des montantes, les montants et les cotes, jamais la clé.
+- **Déconnecter** arrête la synchro sur l'appareil sans effacer ses montantes ni le gist.
+
+**Exporter un fichier** et **Importer un fichier** servent de sauvegarde, avec ou sans synchro.
+L'import ajoute les montantes absentes et demande quoi garder pour celles qui diffèrent.
 
 ## Garde-fous
 
@@ -98,6 +122,7 @@ python3 -m http.server 8000
 
 | Fichier | Rôle |
 |---|---|
+| `sync.js` | Fusion des versions et échanges avec l'API GitHub. |
 | `index.html` | Les trois écrans : paramètres, partie en cours, fin. |
 | `styles.css` | Design mobile-first « Aurora », thème sombre. |
 | `app.js` | Logique des paliers, persistance `localStorage`, service worker. |

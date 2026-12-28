@@ -146,6 +146,44 @@
         <div class="attempts-list" id="setup-attempts-list"></div>
       </section>
 
+      <section class="card sync-card" id="sync-card">
+        <h2 class="section-title">Synchronisation</h2>
+        <div id="sync-off" class="sync-block">
+          <p class="hint">Retrouve tes montantes sur ton téléphone et ton PC, via ton compte GitHub.</p>
+          <button id="btn-sync-setup" type="button" class="btn btn-secondary btn-sm">Activer la synchro</button>
+        </div>
+        <form id="sync-form" class="sync-block" hidden novalidate>
+          <ol class="sync-steps">
+            <li><a href="https://github.com/settings/tokens/new?scopes=gist&amp;description=Pyramid" target="_blank" rel="noopener noreferrer">Crée une clé sur GitHub</a> en ne cochant que <strong>gist</strong>, puis copie-la.</li>
+            <li>Colle-la ici. Commence par l'appareil où se trouvent tes montantes.</li>
+          </ol>
+          <label class="field">
+            <span class="field-label">Clé GitHub</span>
+            <span class="field-input">
+              <input id="input-sync-token" type="password" placeholder="ghp_…" autocomplete="off" autocapitalize="off" spellcheck="false">
+            </span>
+            <span class="field-help">Elle reste dans ce navigateur et n'est envoyée qu'à GitHub.</span>
+          </label>
+          <div class="cashout-actions">
+            <button id="btn-sync-cancel" type="button" class="btn btn-secondary btn-sm">Annuler</button>
+            <button id="btn-sync-connect" type="submit" class="btn btn-primary btn-sm">Connecter</button>
+          </div>
+        </form>
+        <div id="sync-on" class="sync-block" hidden>
+          <p class="sync-status" id="sync-status" role="status"></p>
+          <div class="sync-links">
+            <button id="btn-sync-now" type="button" class="btn-link btn-link-sm">Synchroniser</button>
+            <button id="btn-sync-stop" type="button" class="btn-link btn-link-sm">Déconnecter</button>
+          </div>
+        </div>
+        <p id="sync-error" class="error" role="alert" hidden></p>
+        <div class="sync-links sync-files">
+          <button id="btn-export" type="button" class="btn-link btn-link-sm">Exporter un fichier</button>
+          <button id="btn-import" type="button" class="btn-link btn-link-sm">Importer un fichier</button>
+          <input id="input-import" type="file" accept="application/json,.json" hidden>
+        </div>
+      </section>
+
       <button id="btn-reset" type="button" class="btn-link">Réinitialiser cette montante</button>
       <p class="app-version" id="app-version"></p>
     </section>
@@ -310,6 +348,15 @@
     <span><strong id="toast-title"></strong><small id="toast-sub"></small></span>
   </div>
   <canvas class="burst" id="burst" aria-hidden="true"></canvas>
+  <dialog class="card conflict" id="conflict-dialog" aria-labelledby="conflict-title">
+    <h2 class="section-title" id="conflict-title">Deux versions différentes</h2>
+    <p class="hint" id="conflict-text"></p>
+    <button id="btn-conflict-local" type="button" class="conflict-choice"></button>
+    <button id="btn-conflict-other" type="button" class="conflict-choice"></button>
+    <p class="hint">La version que tu ne choisis pas sera effacée.</p>
+    <button id="btn-conflict-later" type="button" class="btn-link">Décider plus tard</button>
+  </dialog>
+  <script src="sync.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
