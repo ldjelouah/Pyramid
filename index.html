@@ -199,8 +199,8 @@
       </header>
 
       <div class="play-hero" id="play-card">
-        <div class="ring" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Progression vers l'objectif" id="play-progress">
-          <svg viewBox="0 0 220 220" aria-hidden="true">
+        <div class="ring">
+          <svg viewBox="0 0 220 220" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Progression vers l'objectif" id="play-progress">
             <defs>
               <linearGradient id="ring-grad" x1="0" y1="0" x2="1" y2="1">
                 <stop offset="0" stop-color="#8a90ff"/>
@@ -215,7 +215,7 @@
           <div class="ring-center">
             <span class="ring-kicker">En jeu · palier <strong id="play-step">1</strong></span>
             <p class="amount" id="play-bankroll">10,00 €</p>
-            <span class="ring-sub">sur <strong id="play-target">100,00 €</strong></span>
+            <button id="btn-target" type="button" class="ring-sub ring-target" aria-haspopup="dialog">sur <strong id="play-target">100,00 €</strong><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/></svg><span class="sr-only">, modifier l'objectif</span></button>
           </div>
         </div>
         <div class="chips">
@@ -348,7 +348,25 @@
     <span><strong id="toast-title"></strong><small id="toast-sub"></small></span>
   </div>
   <canvas class="burst" id="burst" aria-hidden="true"></canvas>
-  <dialog class="card conflict" id="conflict-dialog" aria-labelledby="conflict-title">
+  <dialog class="card modal" id="target-dialog" aria-labelledby="target-title">
+    <form id="target-form" class="form" novalidate>
+      <h2 class="section-title" id="target-title">Modifier l'objectif</h2>
+      <label class="field">
+        <span class="field-label">Nouvel objectif</span>
+        <span class="field-input">
+          <input id="input-new-target" type="text" inputmode="decimal" autocomplete="off">
+          <span class="unit">€</span>
+        </span>
+      </label>
+      <p class="hint" id="target-hint"></p>
+      <p class="error" id="target-error" role="alert" hidden></p>
+      <div class="cashout-actions">
+        <button id="btn-target-cancel" type="button" class="btn btn-secondary btn-sm">Annuler</button>
+        <button type="submit" class="btn btn-primary btn-sm">Valider</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog class="card modal" id="conflict-dialog" aria-labelledby="conflict-title">
     <h2 class="section-title" id="conflict-title">Deux versions différentes</h2>
     <p class="hint" id="conflict-text"></p>
     <button id="btn-conflict-local" type="button" class="conflict-choice"></button>
