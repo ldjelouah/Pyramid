@@ -211,6 +211,8 @@ button { font: inherit; color: inherit; }
 }
 .error[hidden] { display: none; }
 
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
 /* ---------- Buttons ---------- */
 .btn {
   appearance: none;
@@ -372,6 +374,20 @@ button { font: inherit; color: inherit; }
 .ring-kicker, .ring-sub { font-size: 12px; color: var(--text-2); }
 .ring-kicker strong, .ring-sub strong { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 .ring .amount { margin: 0; font-size: clamp(30px, 10vw, 42px); }
+.ring-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 12px;
+  margin: 3px 0 -8px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  cursor: pointer;
+}
+.ring .ring-target svg { width: 12px; height: 12px; transform: none; color: var(--accent-2); }
+.ring-target:focus-visible { outline: 2px solid var(--accent-2); outline-offset: -2px; }
+.ring-target:active { background: var(--card-2); }
 .ring-start { font-size: 12px; color: var(--text-3); margin-top: -6px; }
 .ring-start strong { color: var(--text-2); font-weight: 600; font-variant-numeric: tabular-nums; }
 .is-lost .ring { animation: shake 0.5s ease; }
@@ -909,13 +925,13 @@ button { font: inherit; color: inherit; }
 .sync-links { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 18px; }
 .sync-files { border-top: 1px solid var(--border); padding-top: 10px; }
 
-.conflict {
+.modal {
   width: min(440px, calc(100% - 32px));
   background: var(--card-solid);
   color: var(--text);
 }
-.conflict[open] { display: flex; flex-direction: column; gap: 12px; }
-.conflict::backdrop { background: rgba(0, 0, 0, 0.7); }
+.modal[open] { display: flex; flex-direction: column; gap: 12px; }
+.modal::backdrop { background: rgba(0, 0, 0, 0.7); }
 .conflict-choice {
   text-align: left;
   color: var(--text);

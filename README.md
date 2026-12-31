@@ -18,6 +18,9 @@ ton objectif.
   seuil, après confirmation. Il n'apparaît qu'à un palier du seuil, c'est-à-dire quand un gain à
   la cote moyenne suffirait à l'atteindre, hors pari en cours, et il doit rester de l'argent en jeu. Un retrait ne peut être ni sauté ni repoussé. Tant qu'aucun palier
   n'a suivi, il s'annule avec **Annuler le retrait anticipé**.
+- **Modifier l'objectif** : pendant la partie, touche l'objectif au centre de l'anneau. Il doit rester
+  au-dessus du total déjà obtenu (en jeu + coffre). Les paliers et les retraits restants sont
+  recalculés, et le nouvel objectif sert aussi aux tentatives suivantes.
 - **Paliers à venir** : sous les paliers passés, une projection en pointillés montre les
   paliers restants jusqu'à l'objectif, retraits inclus. Elle utilise la moyenne des cotes des
   paris gagnés ou soldés en cashout de la tentative en cours. Avant le premier, elle reprend la

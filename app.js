@@ -7,7 +7,7 @@
 
   const STORAGE_KEY = 'pyramid:v2';
   /** Numéro de version affiché sur l'accueil ; à garder aligné avec VERSION dans sw.js. */
-  const APP_VERSION = '24';
+  const APP_VERSION = '25';
   const LEGACY_KEY = 'pyramid:v1';
   /** Réglages de synchronisation, propres à cet appareil. */
   const SYNC_KEY = 'pyramid:sync';
@@ -292,6 +292,13 @@
     setupCheckpoints: $('setup-checkpoints'),
     playStart: $('play-start'),
     playTarget: $('play-target'),
+    btnTarget: $('btn-target'),
+    targetDialog: $('target-dialog'),
+    targetForm: $('target-form'),
+    inputNewTarget: $('input-new-target'),
+    targetHint: $('target-hint'),
+    targetError: $('target-error'),
+    btnTargetCancel: $('btn-target-cancel'),
     inputOdds: $('input-odds'),
     oddsQuick: $('odds-quick'),
     playPayout: $('play-payout'),
@@ -1180,6 +1187,59 @@
     setTimeout(() => el.inputOdds.focus({ preventScroll: true }), 50);
   }
 
+  // ---------- Objectif modifié en cours de partie ----------
+  /** Partie pour laquelle le dialogue est ouvert : la synchro peut en afficher une autre entre-temps. */
+  let targetFor = '';
+  const runKey = () => `${state.id}:${state.run.attempt}:${state.run.status}`;
+
+  function onTargetOpen() {
+    if (state.run.status !== 'playing') return;
+    targetFor = runKey();
+    el.inputNewTarget.value = String(state.settings.target).replace('.', ',');
+    updateTargetHint();
+    el.targetDialog.showModal();
+    el.inputNewTarget.select();
+  }
+
+  /** L'objectif doit rester au-dessus du total déjà obtenu : sinon la partie serait finie, et c'est le rôle d'Encaisser. */
+  function targetProblem(target) {
+    const total = totalOf(state.run);
+    if (!(target > 0)) return 'Indique un objectif valide.';
+    if (target <= total) return `Tu as déjà ${money(total)} au total : choisis plus, ou utilise « Encaisser » pour arrêter là.`;
+    return '';
+  }
+
+  function updateTargetHint() {
+    el.targetError.hidden = true;
+    const target = round2(parseNum(el.inputNewTarget.value));
+    if (targetProblem(target)) { el.targetHint.textContent = `Total actuel : ${money(totalOf(state.run))}.`; return; }
+    const { run, settings } = state;
+    const avg = projectionOdds(state);
+    const p = projectTiers(run, { ...settings, target }, avg.odds);
+    const tiers = p.tiers + (run.pending ? 1 : 0);
+    const left = p.rows.filter((s) => s.kind === 'checkpoint').length;
+    const reach = p.reached ? `Environ ${tiers} palier${tiers > 1 ? 's' : ''} à gagner` : `Plus de ${PROJECTION_MAX_TIERS} paliers à gagner`;
+    el.targetHint.textContent = `${reach} à la cote ${odds(avg.odds)}${run.pending ? ' (pari en cours compris)' : ''}, ${left > 0 ? left : 'aucun'} retrait${left > 1 ? 's' : ''} d'ici là.`;
+  }
+
+  function onTargetSubmit(event) {
+    event.preventDefault();
+    if (runKey() !== targetFor) { el.targetDialog.close(); return; }
+    const target = round2(parseNum(el.inputNewTarget.value));
+    const problem = targetProblem(target);
+    if (problem) {
+      el.targetError.textContent = problem;
+      el.targetError.hidden = false;
+      return;
+    }
+    el.targetDialog.close();
+    if (target === state.settings.target) return;
+    state.settings.target = target;
+    el.inputTarget.value = ''; // l'accueil reprendra le nouvel objectif
+    save();
+    renderPlay();
+  }
+
   /** Annule la dernière entrée : un palier (gagné ou soldé) redevient un pari en attente,
    *  une récupération de mise est remise en jeu. */
   function onUndo() {
@@ -1949,6 +2009,10 @@
   el.btnEditOdds.addEventListener('click', onEditOdds);
   el.btnUndo.addEventListener('click', onUndo);
   el.btnEarly.addEventListener('click', onEarly);
+  el.btnTarget.addEventListener('click', onTargetOpen);
+  el.btnTargetCancel.addEventListener('click', () => el.targetDialog.close());
+  el.inputNewTarget.addEventListener('input', updateTargetHint);
+  el.targetForm.addEventListener('submit', onTargetSubmit);
   el.playProjectionList.addEventListener('click', (e) => { if (e.target.closest('[data-early]')) onEarly(); });
   el.btnCashin.addEventListener('click', onCashIn);
   el.btnCashout.addEventListener('click', onCashoutOpen);
