@@ -7,7 +7,7 @@
 
   const STORAGE_KEY = 'pyramid:v2';
   /** Numéro de version affiché sur l'accueil ; à garder aligné avec VERSION dans sw.js. */
-  const APP_VERSION = '25';
+  const APP_VERSION = '26';
   const LEGACY_KEY = 'pyramid:v1';
   /** Réglages de synchronisation, propres à cet appareil. */
   const SYNC_KEY = 'pyramid:sync';
@@ -32,27 +32,37 @@
     [2, 1], [7.5, 1.5], [25, 5], [75, 10], [250, 25], [750, 100],
     [2500, 250], [7500, 1000], [25000, 2500], [75000, 10000],
   ];
-  function checkpointsFor(stake) {
+  /** Retraits d'une montante, du seuil le plus bas au plus haut. `mult` (seuil d'origine en multiple de la
+   *  mise) identifie chaque retrait ; `settings.moved` donne le multiple choisi pour ceux qui ont été déplacés. */
+  function checkpointsFor({ stake, moved }) {
     if (!(stake > 0)) return [];
-    return CHECKPOINTS.map(([t, m], index) => ({
-      index,
-      amount: round2(stake * m),
-      threshold: round2(stake * t),
-    }));
+    return CHECKPOINTS.map(([mult, m], index) => {
+      const custom = moved && moved[mult] > 0 ? moved[mult] : null;
+      const origin = round2(stake * mult);
+      return { index, mult, amount: round2(stake * m), origin, threshold: custom ? round2(stake * custom) : origin, moved: !!custom };
+    }).sort((a, b) => a.threshold - b.threshold || a.index - b.index);
   }
-  /** Un seuil est passé si un retrait d'un seuil au moins égal a déjà été enregistré dans la tentative.
-   *  (Dérivé des entrées, et non d'un compteur, pour rester juste si la liste des seuils change.) */
-  function checkpointsDoneCount(run, stake) {
-    const maxDone = run.steps.reduce((m, s) => (kindOf(s) === 'checkpoint' && s.threshold > m ? s.threshold : m), 0);
-    return checkpointsFor(stake).filter((c) => c.threshold <= maxDone).length;
+  /** Retraits pas encore faits dans la tentative. (Dérivés des entrées, et non d'un compteur.)
+   *  Les entrées sans `mult` datent d'avant le déplacement des retraits : elles valent pour tous les
+   *  seuils d'origine au plus égaux, ce qui reste juste même si la liste a changé entre-temps. */
+  function pendingCheckpoints(run, settings) {
+    const taken = new Set();
+    let upTo = 0;
+    run.steps.forEach((s) => {
+      if (kindOf(s) !== 'checkpoint') return;
+      if (s.mult > 0) taken.add(s.mult); else upTo = Math.max(upTo, s.threshold);
+    });
+    return checkpointsFor(settings).filter((c) => !taken.has(c.mult) && c.origin > upTo);
   }
-  const nextCheckpoint = (run, stake) => checkpointsFor(stake).find((c) => c.index >= checkpointsDoneCount(run, stake)) || null;
+  const nextCheckpoint = (run, settings) => pendingCheckpoints(run, settings)[0] || null;
+  /** Entrée d'historique d'un retrait. */
+  const checkpointStep = (c) => ({ kind: 'checkpoint', index: c.index, mult: c.mult, amount: c.amount, threshold: c.threshold });
   /** Prochain retrait s'il peut être pris en avance : hors pari en cours (l'argent est déjà misé),
    *  s'il reste de quoi jouer ensuite, et seulement à un palier du seuil : un gain à la cote de
    *  projection doit suffire à l'atteindre. Toujours le suivant, jamais un plus lointain. */
   function earlyCheckpoint(run, settings) {
     if (run.status !== 'playing' || run.pending) return null;
-    const next = nextCheckpoint(run, settings.stake);
+    const next = nextCheckpoint(run, settings);
     if (!next || next.threshold >= settings.target || run.bankroll <= next.amount) return null;
     return round2(run.bankroll * projectionOdds(state).odds) >= next.threshold ? next : null;
   }
@@ -61,6 +71,7 @@
   const ICON_GOAL = '<svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
   const ICON_CASH = '<svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
   const ICON_LOST = '<svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>';
+  const GRIP = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/></svg>';
   const LOCK = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 
   /** Accepte "12", "12,5", "12.50", " 1 234,5 " → nombre ou NaN. */
@@ -79,7 +90,8 @@
     id: newId(),
     name,
     createdAt: Date.now(),
-    settings: { stake: null, target: null, lossCap: null },
+    // `moved` : retraits déplacés, { seuil d'origine: nouveau seuil }, en multiples de la mise.
+    settings: { stake: null, target: null, lossCap: null, moved: {} },
     run: { status: 'idle', bankroll: 0, steps: [], attempt: 0, lostAt: null, pending: null, secured: 0 },
     attempts: { total: 0, won: 0, lost: 0, cashed: 0 },
     history: [],
@@ -309,6 +321,8 @@
     playProjection: $('play-projection'),
     playProjectionHint: $('play-projection-hint'),
     playProjectionList: $('play-projection-list'),
+    projectionMoveHint: $('projection-move-hint'),
+    btnMovesReset: $('btn-moves-reset'),
     btnUndo: $('btn-undo'),
     playSecured: $('play-secured'),
     playSecuredAmount: $('play-secured-amount'),
@@ -700,7 +714,7 @@
   }
 
   function checkpointNotice(stake, target) {
-    const list = checkpointsFor(stake > 0 ? stake : 1).filter((c) => !(target > 0) || c.threshold < target);
+    const list = checkpointsFor({ stake: stake > 0 ? stake : 1, moved: state.settings.moved }).filter((c) => !(target > 0) || c.threshold < target);
     if (list.length === 0) return 'Aucun seuil de retrait avant cet objectif.';
     const parts = list.slice(0, 3).map((c) => `${money(c.amount)} à ${money(c.threshold)}`);
     return `À chaque seuil, une somme est mise de côté automatiquement : ${parts.join(', ')}${list.length > 3 ? '…' : '.'}`;
@@ -898,12 +912,14 @@
   function projectedRow(s, early) {
     if (s.kind === 'checkpoint') {
       const takeable = !!early && early.index === s.index;
-      return `<li class="projected checkpoint${takeable ? ' takeable' : ''}"><span class="step-n">${LOCK}</span>` +
-        `<span class="step-desc">Retrait ${s.index + 1}<small>au seuil de ${money(s.threshold)}</small>` +
+      const moved = s.threshold !== round2(state.settings.stake * s.mult);
+      return `<li class="projected checkpoint${takeable ? ' takeable' : ''}" data-mult="${s.mult}"><span class="step-n">${LOCK}</span>` +
+        `<span class="step-desc">Retrait ${s.index + 1}<small>au seuil de ${money(s.threshold)}${moved ? ' · déplacé' : ''}</small>` +
         `${takeable ? '<button type="button" class="btn-early" data-early></button>' : ''}</span>` +
-        `<span class="step-payout">+${money(s.amount)}</span></li>`;
+        `<span class="step-payout">+${money(s.amount)}</span>` +
+        `<button type="button" class="grip" aria-label="Déplacer le retrait ${s.index + 1}, flèches haut et bas au clavier">${GRIP}</button></li>`;
     }
-    return `<li class="projected${s.goal ? ' goal' : ''}"><span class="step-n">${s.n}</span>` +
+    return `<li class="projected${s.goal ? ' goal' : ''}"${s.goal ? '' : ` data-tier="${s.n}"`}><span class="step-n">${s.n}</span>` +
       `<span class="step-desc"><b>${money(s.stake)}</b> × ${odds(s.odds)}${s.goal ? `<small>objectif atteint, total ${money(s.goalTotal)}</small>` : ''}</span>` +
       `<span class="step-payout">${money(s.payout)}</span></li>`;
   }
@@ -914,6 +930,8 @@
     const p = projectTiers(run, settings, avg.odds);
     const early = earlyCheckpoint(run, settings);
     el.playProjection.hidden = p.rows.length === 0;
+    el.projectionMoveHint.hidden = !p.rows.some((s) => s.kind === 'checkpoint');
+    el.btnMovesReset.hidden = !pendingCheckpoints(run, settings).some((c) => c.moved);
     if (p.rows.length === 0) { el.playProjectionList.innerHTML = ''; return { count: 0, p, avg }; }
     const plural = p.tiers > 1 ? 's' : '';
     const lead = run.pending ? 'Si le pari en cours passe, encore' : 'Encore';
@@ -934,15 +952,15 @@
 
   /** Repères des seuils de retrait sur l'anneau et libellé du prochain retrait. */
   function renderCheckpoints(run, settings) {
-    const list = checkpointsFor(settings.stake).filter((c) => c.threshold < settings.target);
-    const done = checkpointsDoneCount(run, settings.stake);
+    const list = checkpointsFor(settings).filter((c) => c.threshold < settings.target);
+    const waiting = new Set(pendingCheckpoints(run, settings).map((c) => c.mult));
     el.checkpointMarks.innerHTML = list.map((c) => {
       const a = (progressPercent(c.threshold, settings.stake, settings.target) / 100) * 2 * Math.PI;
       const x = round2(110 + RING_R * Math.cos(a));
       const y = round2(110 + RING_R * Math.sin(a));
-      return `<circle class="ring-mark${c.index < done ? ' done' : ''}" cx="${x}" cy="${y}" r="5"><title>${money(c.amount)} à ${money(c.threshold)}</title></circle>`;
+      return `<circle class="ring-mark${waiting.has(c.mult) ? '' : ' done'}" cx="${x}" cy="${y}" r="5"><title>${money(c.amount)} à ${money(c.threshold)}</title></circle>`;
     }).join('');
-    const next = list.find((c) => c.index >= done);
+    const next = list.find((c) => waiting.has(c.mult));
     el.nextCheckpointEl.innerHTML = next
       ? `Prochain retrait : <strong>${money(next.amount)}</strong> à ${money(next.threshold)}`
       : (list.length ? 'Tous les retraits sont passés.' : '');
@@ -973,7 +991,7 @@
       return;
     }
     if (Date.now() - earlyArmedAt < 400) return; // double appui involontaire
-    run.steps.push({ kind: 'checkpoint', index: next.index, amount: next.amount, threshold: next.threshold, early: true, at: run.bankroll });
+    run.steps.push({ ...checkpointStep(next), early: true, at: run.bankroll });
     run.bankroll = round2(run.bankroll - next.amount);
     run.secured = round2((run.secured || 0) + next.amount);
     save();
@@ -1156,7 +1174,7 @@
       return;
     }
     el.setupError.hidden = true;
-    state.settings = { stake: round2(stake), target: round2(target), lossCap: cap === null ? null : round2(cap) };
+    state.settings = { ...state.settings, stake: round2(stake), target: round2(target), lossCap: cap === null ? null : round2(cap) };
     startRun();
   }
 
@@ -1185,6 +1203,222 @@
     save();
     renderPlay();
     setTimeout(() => el.inputOdds.focus({ preventScroll: true }), 50);
+  }
+
+  // ---------- Déplacement des retraits ----------
+  /** Sans ce retrait : seuil repoussé hors d'atteinte. */
+  const FAR_AWAY = 1e12;
+  const withMoved = (settings, mult, value) => ({ ...settings, moved: { ...(settings.moved || {}), [mult]: value } });
+
+  /** Palier après lequel tombe chaque retrait à venir, d'après la projection : { multiple: palier }. */
+  function landings(rows, firstTier) {
+    const out = {};
+    let tier = firstTier;
+    rows.forEach((s) => { if (s.kind === 'checkpoint') out[s.mult] = tier; else tier = s.n; });
+    return out;
+  }
+
+  /** Montants ronds dans ]lo, hi], du plus rond au moins rond, puis du plus central au plus excentré. */
+  function roundAmounts(lo, hi) {
+    const mid = Math.sqrt(lo * hi);
+    const found = new Set();
+    for (let k = Math.floor(Math.log10(hi)); k >= -2 && found.size < 12; k -= 1) {
+      [5, 2.5, 1].forEach((m) => {
+        const step = m * 10 ** k;
+        if (step < 0.01) return;
+        const near = Math.round(mid / step);
+        [near, near - 1, near + 1].map((i) => round2(i * step)).filter((v) => v > lo && v <= hi).forEach((v) => found.add(v));
+      });
+    }
+    return [...found];
+  }
+
+  /** Seuil qui fait tomber ce retrait juste après le palier voulu : { threshold } ou { problem }. */
+  function thresholdForTier(run, settings, cp, tier) {
+    const avg = projectionOdds(state).odds;
+    const first = tierCount(run.steps) + (run.pending ? 1 : 0);
+    const without = projectTiers(run, withMoved(settings, cp.mult, FAR_AWAY), avg);
+    const row = run.pending && tier === first
+      ? { stake: run.bankroll, payout: round2(run.bankroll * run.pending.odds) }
+      : without.rows.find((s) => s.kind === 'win' && s.n === tier);
+    if (!row || row.goal) return { problem: "Trop loin : l'objectif est atteint avant" };
+    // Il doit rester en jeu au moins autant que ce qu'on retire, comme pour les seuils d'origine.
+    const least = round2(2 * cp.amount);
+    if (row.payout < least) return { problem: `Trop tôt : il faut au moins ${money(least)} en jeu` };
+    let best = null;
+    roundAmounts(row.stake, row.payout).forEach((v) => {
+      if (v < least || v >= settings.target) return;
+      const lands = landings(projectTiers(run, withMoved(settings, cp.mult, v / settings.stake), avg).rows, first);
+      if (lands[cp.mult] !== tier) return;
+      // À rondeur égale ou non, on préfère le seuil qui retarde le moins les autres retraits.
+      const others = Object.entries(lands).reduce((sum, [k, t]) => (Number(k) === cp.mult ? sum : sum + t), 0);
+      if (!best || others < best.others) best = { threshold: v, others };
+    });
+    return best ? { threshold: best.threshold } : { problem: 'Impossible à ce palier' };
+  }
+
+  function moveCheckpoint(cp, threshold) {
+    const { settings } = state;
+    const moved = { ...(settings.moved || {}) };
+    if (threshold === cp.origin) delete moved[cp.mult]; else moved[cp.mult] = threshold / settings.stake;
+    settings.moved = moved;
+    save();
+    renderPlay();
+    const li = el.playProjectionList.querySelector(`li[data-mult="${cp.mult}"]`);
+    if (li) restartClass(li, 'rise');
+    return li;
+  }
+
+  const movableCheckpoint = (mult) => pendingCheckpoints(state.run, state.settings).find((c) => c.mult === mult) || null;
+  /** Palier actuel du retrait dans la projection affichée. */
+  const shownTier = (li) => {
+    let prev = li.previousElementSibling;
+    while (prev && !prev.dataset.tier) prev = prev.previousElementSibling;
+    return prev ? Number(prev.dataset.tier) : tierCount(state.run.steps) + (state.run.pending ? 1 : 0);
+  };
+
+  /** Glisser en cours, ou null. */
+  let drag = null;
+  const EDGE_TOP = 90;
+  const EDGE_BOTTOM = 160; // au-dessus des boutons collés en bas de l'écran
+
+  function onDragStart(e) {
+    const grip = e.target.closest('.grip');
+    if (!grip || drag || (e.button !== undefined && e.button > 0)) return;
+    const li = grip.closest('li');
+    const cp = movableCheckpoint(Number(li.dataset.mult));
+    if (!cp) return;
+    e.preventDefault();
+    disarmEarly();
+    grip.setPointerCapture(e.pointerId);
+    li.classList.add('dragging'); // avant de mesurer : la ligne se compacte
+    const top = window.scrollY;
+    const rect = li.getBoundingClientRect();
+    const box = el.playProjectionList.getBoundingClientRect();
+    drag = {
+      li, grip, cp,
+      id: e.pointerId,
+      key: runKey(),
+      y: e.clientY,
+      min: box.top - rect.top,
+      max: box.bottom - rect.bottom,
+      center: rect.top + top + rect.height / 2,
+      from: shownTier(li),
+      tier: null,
+      result: null,
+      cache: new Map(),
+      detail: li.querySelector('small'),
+      items: [...el.playProjectionList.children],
+      gap: rect.height + 6,
+      frame: 0,
+    };
+    drag.rows = drag.items.filter((n) => n.dataset.tier).map((node) => {
+      const r = node.getBoundingClientRect();
+      return { node, tier: Number(node.dataset.tier), mid: r.top + top + r.height / 2 };
+    });
+    updateDrag();
+    if (navigator.vibrate) navigator.vibrate(10);
+    drag.frame = requestAnimationFrame(dragScroll);
+  }
+
+  function onDragMove(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag.y = e.clientY;
+    updateDrag();
+  }
+
+  /** Fait défiler la page quand le doigt approche du haut ou du bas. */
+  function dragScroll() {
+    if (!drag) return;
+    const over = drag.y < EDGE_TOP ? drag.y - EDGE_TOP : Math.max(0, drag.y - (window.innerHeight - EDGE_BOTTOM));
+    if (over) {
+      window.scrollBy({ top: Math.max(-14, Math.min(14, over / 5)), behavior: 'instant' });
+      updateDrag();
+    }
+    if (drag) drag.frame = requestAnimationFrame(dragScroll);
+  }
+
+  function updateDrag() {
+    const d = drag;
+    // La synchro a pu réafficher l'écran pendant le geste.
+    if (!d.li.isConnected || d.key !== runKey()) { endDrag(); return; }
+    const dy = Math.max(d.min, Math.min(d.max, d.y + window.scrollY - d.center));
+    d.li.style.transform = `translateY(${dy}px) scale(1.02)`;
+    const center = d.center + dy;
+    const above = d.rows.filter((r) => r.mid < center).pop();
+    const pendingTier = state.run.pending ? tierCount(state.run.steps) + 1 : null;
+    const tier = above ? above.tier : (pendingTier || (d.rows[0] ? d.rows[0].tier : d.from));
+    if (tier === d.tier) return;
+    const firstTime = d.tier === null;
+    d.tier = tier;
+    // Les lignes entre le départ et l'arrivée s'écartent pour montrer la place.
+    const start = d.items.indexOf(d.li);
+    const end = tier === d.from ? start : d.items.findIndex((n) => Number(n.dataset.tier) === tier);
+    d.items.forEach((n, i) => {
+      if (n === d.li) return;
+      const shift = i > start && i <= end ? -d.gap : i < start && i > end ? d.gap : 0;
+      n.style.transform = shift ? `translateY(${shift}px)` : '';
+    });
+    if (!d.cache.has(tier)) {
+      d.cache.set(tier, tier === d.from ? { threshold: d.cp.threshold } : thresholdForTier(state.run, state.settings, d.cp, tier));
+    }
+    d.result = d.cache.get(tier);
+    d.li.classList.toggle('refused', !!d.result.problem);
+    d.detail.textContent = d.result.problem || `après le palier ${tier}, au seuil de ${money(d.result.threshold)}`;
+    if (!firstTime && navigator.vibrate) navigator.vibrate(6);
+  }
+
+  function endDrag() {
+    if (!drag) return null;
+    const d = drag;
+    drag = null;
+    cancelAnimationFrame(d.frame);
+    d.li.classList.remove('dragging', 'refused');
+    d.items.forEach((n) => { n.style.transform = ''; });
+    return d;
+  }
+
+  function onDragEnd(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = endDrag();
+    const usable = d.li.isConnected && d.key === runKey();
+    if (!usable) return;
+    if (e.type === 'pointerup' && d.result && !d.result.problem && d.tier !== d.from) {
+      moveCheckpoint(d.cp, d.result.threshold);
+      showToast(`Retrait ${d.cp.index + 1} déplacé`, `${money(d.cp.amount)} au seuil de ${money(d.result.threshold)}`);
+      return;
+    }
+    renderPlay();
+    if (e.type === 'pointerup' && d.result && d.result.problem) showToast('Retrait non déplacé', d.result.problem);
+  }
+
+  /** Au clavier : flèches haut et bas sur la poignée, en sautant les paliers impossibles. */
+  function onGripKey(e) {
+    if (e.key === 'Escape' && drag) { endDrag(); renderPlay(); return; }
+    const grip = e.target.closest('.grip');
+    if (!grip || drag || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    e.preventDefault();
+    const li = grip.closest('li');
+    const cp = movableCheckpoint(Number(li.dataset.mult));
+    if (!cp) return;
+    const dir = e.key === 'ArrowDown' ? 1 : -1;
+    const tiers = [...el.playProjectionList.querySelectorAll('li[data-tier]')].map((n) => Number(n.dataset.tier));
+    if (state.run.pending) tiers.unshift(tierCount(state.run.steps) + 1);
+    for (let t = shownTier(li) + dir; tiers.includes(t); t += dir) {
+      const r = thresholdForTier(state.run, state.settings, cp, t);
+      if (!r.problem) {
+        const moved = moveCheckpoint(cp, r.threshold);
+        if (moved) moved.querySelector('.grip').focus();
+        return;
+      }
+    }
+  }
+
+  function onMovesReset() {
+    if (!window.confirm("Remettre tous les retraits à venir à leur seuil d'origine ?")) return;
+    state.settings.moved = {};
+    save();
+    renderPlay();
   }
 
   // ---------- Objectif modifié en cours de partie ----------
@@ -1310,12 +1544,12 @@
   /** Après un gain ou un cashout : victoire si le total atteint l'objectif, sinon palier suivant. */
   /** Met de côté les montants des seuils atteints par le montant en jeu. */
   function applyCheckpoints(run, settings) {
-    let next = nextCheckpoint(run, settings.stake);
+    let next = nextCheckpoint(run, settings);
     while (next && next.threshold < settings.target && run.bankroll >= next.threshold) {
       run.bankroll = round2(run.bankroll - next.amount);
       run.secured = round2((run.secured || 0) + next.amount);
-      run.steps.push({ kind: 'checkpoint', index: next.index, amount: next.amount, threshold: next.threshold });
-      next = nextCheckpoint(run, settings.stake);
+      run.steps.push(checkpointStep(next));
+      next = nextCheckpoint(run, settings);
     }
   }
 
@@ -2009,6 +2243,13 @@
   el.btnEditOdds.addEventListener('click', onEditOdds);
   el.btnUndo.addEventListener('click', onUndo);
   el.btnEarly.addEventListener('click', onEarly);
+  el.playProjectionList.addEventListener('pointerdown', onDragStart);
+  el.playProjectionList.addEventListener('pointermove', onDragMove);
+  el.playProjectionList.addEventListener('pointerup', onDragEnd);
+  el.playProjectionList.addEventListener('pointercancel', onDragEnd);
+  el.playProjectionList.addEventListener('keydown', onGripKey);
+  el.playProjectionList.addEventListener('contextmenu', (e) => { if (e.target.closest('.grip')) e.preventDefault(); });
+  el.btnMovesReset.addEventListener('click', onMovesReset);
   el.btnTarget.addEventListener('click', onTargetOpen);
   el.btnTargetCancel.addEventListener('click', () => el.targetDialog.close());
   el.inputNewTarget.addEventListener('input', updateTargetHint);

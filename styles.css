@@ -686,6 +686,35 @@ button { font: inherit; color: inherit; }
 .history-list li.projected.checkpoint .step-payout { color: var(--vault); }
 .history-list li.projected.takeable { opacity: 1; }
 .history-list li.projected .btn-early { display: block; margin-top: 8px; }
+.history-list li.projected.checkpoint { grid-template-columns: 34px 1fr auto 32px; opacity: 0.85; }
+.grip {
+  display: grid; place-items: center;
+  width: 44px; height: 44px;
+  margin: -8px -12px -8px 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--text-2);
+  cursor: grab;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.history-list li.projected.dragging {
+  position: relative;
+  z-index: 5;
+  opacity: 1;
+  border-style: solid;
+  border-color: var(--vault);
+  background: var(--card-solid);
+  box-shadow: var(--shadow);
+}
+.history-list li.projected.dragging.refused { border-color: var(--lose); }
+.history-list li.projected.dragging.refused small { color: var(--lose); }
+.dragging .grip { cursor: grabbing; color: var(--vault); }
+.history-list li.projected.dragging .btn-early { display: none; }
+.projected-list li:not(.dragging) { transition: transform 0.18s ease; }
 .history-list li.projected.goal { opacity: 0.85; border-color: rgba(89, 212, 153, 0.45); }
 .history-list li.projected.goal .step-payout { color: var(--win); }
 .history-list li.projected .step-desc small { display: block; color: var(--text-3); font-size: 11px; }
