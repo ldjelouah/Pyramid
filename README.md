@@ -21,6 +21,12 @@ ton objectif.
 - **Modifier l'objectif** : pendant la partie, touche l'objectif au centre de l'anneau. Il doit rester
   au-dessus du total déjà obtenu (en jeu + coffre). Les paliers et les retraits restants sont
   recalculés, et le nouvel objectif sert aussi aux tentatives suivantes.
+- **Déplacer un retrait** : dans les paliers à venir, chaque retrait a une poignée. Fais-le glisser
+  sous un autre palier, plus bas ou plus haut : l'app choisit un seuil rond, en euros, qui tombe à ce
+  palier à ta cote moyenne. C'est le seuil en euros qui compte ensuite : avec d'autres cotes, le
+  retrait peut tomber un palier plus tôt ou plus tard. Il doit rester en jeu au moins autant que ce
+  qui est retiré. Les seuils déplacés valent aussi pour les tentatives suivantes, et
+  **Remettre les seuils d'origine** les annule.
 - **Paliers à venir** : sous les paliers passés, une projection en pointillés montre les
   paliers restants jusqu'à l'objectif, retraits inclus. Elle utilise la moyenne des cotes des
   paris gagnés ou soldés en cashout de la tentative en cours. Avant le premier, elle reprend la
